@@ -72,6 +72,23 @@ const guidepupDir = missing.includes('@guidepup/guidepup')
   ? undefined
   : path.dirname(fileURLToPath(import.meta.resolve('@guidepup/guidepup/package.json')));
 
+/** A reader asset of the Guidepup manifest. */
+interface Asset {
+  version: string;
+  platformVersion?: string;
+  asset?: string;
+}
+
+// Guidepup runs only the reader assets of its manifest, so a Guidepup update can need a new install. The install
+// reads the manifest of the Guidepup in its working folder, so the fix names the folder above node_modules.
+const assetsOf = (id: string, dir: string): Asset[] => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8')) as {
+    screenReaders: Array<{ id: string; assets: Asset[] }>;
+  };
+  return manifest.screenReaders.find((item) => item.id === id)?.assets ?? [];
+};
+const projectOf = (dir: string) => path.resolve(dir, '..', '..', '..');
+
 if (process.platform === 'darwin' && readerName === READER.voiceover) {
   if (output('defaults', ['read', 'com.apple.VoiceOver4/default', 'SCREnableAppleScript']) === '1') {
     ok('VoiceOver AppleScript control on');
@@ -79,8 +96,20 @@ if (process.platform === 'darwin' && readerName === READER.voiceover) {
     fail('VoiceOver AppleScript control off', 'README: macOS setup, steps 2 and 4.');
   }
 
-  if (fs.existsSync(path.join(cachePath, 'voiceover'))) ok(`Guidepup VoiceOver profile in ${cachePath}`);
-  else fail(`No Guidepup VoiceOver profile in ${cachePath}`, 'README: macOS setup, step 5.');
+  if (guidepupDir) {
+    const darwin = os.release().split('.', 1)[0];
+    const asset = assetsOf(READER.voiceover, guidepupDir).find(({ platformVersion }) => platformVersion === darwin);
+    if (!asset?.platformVersion || !asset.asset) {
+      fail(`Guidepup has no VoiceOver profile for Darwin ${darwin}`, 'Use a macOS version that Guidepup supports.');
+    } else if (fs.existsSync(path.join(cachePath, 'voiceover', asset.platformVersion, asset.version, asset.asset))) {
+      ok(`Guidepup VoiceOver profile ${asset.version} in ${cachePath}`);
+    } else {
+      fail(
+        `No Guidepup VoiceOver profile ${asset.version} in ${cachePath}`,
+        `README: macOS setup, step 5. Run it in ${projectOf(guidepupDir)}.`,
+      );
+    }
+  }
 
   // Guidepup links its profile into this folder. Without Full Disk Access the start fails with EPERM.
   const container = path.join(os.homedir(), 'Library', 'Group Containers', 'group.com.apple.VoiceOver');
@@ -110,18 +139,15 @@ if (process.platform === 'darwin' && readerName === READER.voiceover) {
 }
 
 if (process.platform === 'win32' && readerName === READER.nvda) {
-  // Guidepup runs only the NVDA build of its manifest, so a Guidepup update can need a new install. The install
-  // reads the manifest of the Guidepup in its working folder, so the fix names the folder above node_modules.
   if (guidepupDir) {
-    const manifest = JSON.parse(fs.readFileSync(path.join(guidepupDir, 'manifest.json'), 'utf8')) as {
-      screenReaders: Array<{ id: string; assets: Array<{ version: string }> }>;
-    };
-    const { version } = manifest.screenReaders.find(({ id }) => id === 'nvda')!.assets[0]!;
+    const { version } = assetsOf(READER.nvda, guidepupDir)[0]!;
     if (fs.existsSync(path.join(cachePath, 'nvda', 'all', version, 'extracted', 'nvda.exe'))) {
       ok(`Guidepup NVDA ${version} in ${cachePath}`);
     } else {
-      const project = path.resolve(guidepupDir, '..', '..', '..');
-      fail(`No Guidepup NVDA ${version} in ${cachePath}`, `README: Windows setup, step 1. Run it in ${project}.`);
+      fail(
+        `No Guidepup NVDA ${version} in ${cachePath}`,
+        `README: Windows setup, step 1. Run it in ${projectOf(guidepupDir)}.`,
+      );
     }
   }
 
