@@ -99,6 +99,7 @@ Run a script with `--help` for all options. Without `--out`, the script writes t
 | `No answer from <url>` | Start the dev server, or fix the host and the port. |
 | `Unknown keys: Esc` | Use a Guidepup key name, such as `Escape`. See [references/steps.md](references/steps.md). |
 | `No phrase matched` after 20 Tab presses | Read the `setup` entries of the log. Fix `--focus` to match a phrase or the item text. |
+| A VoiceOver step shows the phrase of the step before, or an empty phrase | Run again. If it occurs again, run with `SR_VO_STABLE_POLLS=25`. See [references/voiceover.md](references/voiceover.md). |
 | A notification in the log | Enable Do Not Disturb, and run again. |
 | VoiceOver stays on after a stopped run | Run `osascript -e 'tell application "VoiceOver" to quit'`. |
 | NVDA reads the terminal, not the page | Run one script per shell command. |

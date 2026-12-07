@@ -15,7 +15,7 @@ This skill runs one reader with one browser. Follow [workflow.md](../../referenc
 | Script | `voiceover` |
 | Browser | `safari` |
 | Reader file | [voiceover.md](../../references/voiceover.md) |
-| Run time | 30 seconds, plus 7 seconds per key |
+| Run time | 15 seconds, plus 4 seconds per key |
 | Sandbox | `dangerouslyDisableSandbox: true` for each script call. The start mounts a disk image and uses AppleScript. |
 
 ## Safari gotchas

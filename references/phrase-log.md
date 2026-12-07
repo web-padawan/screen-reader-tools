@@ -4,7 +4,7 @@ Rules that apply to both VoiceOver and NVDA with Guidepup 0.40.0. The reader fil
 
 ## How Guidepup logs
 
-- **VoiceOver**: Guidepup reads the VoiceOver "last phrase" after each key, every 50 ms. It stops when the phrase stays the same for about 1 second.
+- **VoiceOver**: Guidepup reads the VoiceOver "last phrase" after each key, every 50 ms. It stops when the phrase stays the same for 8 polls. [voiceover.md](voiceover.md) gives the poll settings.
 - **NVDA**: the Guidepup add-on sends each speech sequence to the script. The script collects them until NVDA is silent for 1 second.
 - **Entries**: one key gives one entry. NVDA puts a period between the sequences and a comma between the fields. The VoiceOver log has no commas.
 - **Item text**: the script records the reader item text next to each entry. In NVDA, the item text is the last phrase, so it adds nothing.
@@ -25,10 +25,10 @@ Rules that apply to both VoiceOver and NVDA with Guidepup 0.40.0. The reader fil
 
 | Reader | Initial capture | Full capture |
 | --- | --- | --- |
-| VoiceOver | About 0.4 seconds per key | About 7 seconds per key, about 23 seconds for an open step |
+| VoiceOver | About 0.4 seconds per key | About 2.5 to 4.5 seconds per key |
 | NVDA | About 0.3 seconds per key | About 1.4 seconds per key |
 
-A VoiceOver run with 4 steps takes about 60 to 70 seconds. An NVDA run takes 20 to 35 seconds. Most of it is the NVDA start: about 7 seconds with Chrome and 11 to 14 seconds with Firefox. A key takes about 1.35 seconds.
+A VoiceOver run with 4 steps takes about 25 to 30 seconds. An NVDA run takes 20 to 35 seconds. Most of it is the NVDA start: about 7 seconds with Chrome and 11 to 14 seconds with Firefox. A key takes about 1.35 seconds.
 
 `--seek-capture` sets the capture of the Tab loop before step 1. The first <kbd>Tab</kbd> always uses full capture. With `initial`, a match after the first <kbd>Tab</kbd> makes the script press <kbd>Shift</kbd>+<kbd>Tab</kbd> and <kbd>Tab</kbd> again, so step 1 keeps full capture.
 

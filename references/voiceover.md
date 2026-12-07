@@ -7,6 +7,14 @@ Verified for VoiceOver with Safari and Chrome on macOS 15, through Guidepup 0.40
 - **Profile**: Guidepup starts VoiceOver with its own profile, so VoiceOver Utility settings do not apply. The script disables the hints. The hint "You are currently on..." hides short phrases and adds about 5 seconds per step.
 - **User's VoiceOver**: only one VoiceOver can run. If a VoiceOver that Guidepup did not start runs, the start quits it, and the stop starts it again. With `DEBUG=guidepup:VoiceOver`, the run prints "Quitting a VoiceOver that Guidepup did not start" and "Starting the user's VoiceOver again".
 
+## Phrase poll
+
+- **Stable count**: a step ends after 8 polls with the same last phrase. The Guidepup default of 25 added about 4 seconds to each step. A count of 8 gave the same phrases in Safari and Chrome.
+- **Late phrase**: Guidepup ignores the phrase of the step before for the first half of the count. With 8, an announcement that starts after about 0.5 seconds can give the old phrase. If a step shows the phrase of the step before, run again with `SR_VO_STABLE_POLLS=25` before the command. The maximum is 25.
+- **Empty phrase**: an empty phrase, such as the echo of <kbd>Space</kbd> in Chrome, never becomes stable. The poll then stops at its maximum count: 4 times the stable count, and at least 32 polls.
+- **Item text**: the script reads the item text 2 times after each key. A Chrome text field has no item text, so the Guidepup default of 10 reads made a typed key take about 8 seconds. If the Tab loop does not find the focus target by its item text, run again with `SR_VO_ITEM_TEXT_RETRIES=10`.
+- **Settle**: the script waits 2000 ms after it brings the browser to the front. With 500 ms in Chrome, a late "VoiceOver Settings activity" phrase came in steps 1 to 4, and typed keys did not show. `SR_VO_SETTLE_MS` sets the wait.
+
 ## Seek capture
 
 - **Default**: `initial`. In a Safari run to the fourth Tab stop, step 1 and step 2 read the same in both modes. Step 1 came after 24 seconds with `initial` and after 45 seconds with `full`.
