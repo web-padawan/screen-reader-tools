@@ -1,63 +1,131 @@
-// Shared run of key steps on a page with a Guidepup screen reader. Used by voiceover.mjs and nvda.mjs.
-// - Expects a running dev server. Fetches the URL first and starts nothing if it does not answer.
-// - Opens the browser, starts the reader, brings the browser to the front, and presses Tab until a phrase or the
-//   item text matches --focus (a case-insensitive regex). That Tab is the first recorded step. Without --focus,
-//   the steps start at the page start.
-// - --focus-selector <css> focuses the target and presses Shift+Tab before the reader starts, so the first Tab
-//   lands on the target. The reader script gives the browsers that support it.
-// - Each step uses full capture. --seek-capture initial runs the Tab loop after the first Tab with initial capture.
-//   On a match after the first Tab, it presses Shift+Tab and Tab again with full capture, so step 1 has every
-//   phrase.
-// - Then runs the steps of --steps or --scenario. A step is a key for the reader (`Tab`, `ArrowDown`, `s`, ...)
-//   or `<prefix>+<command>`. The command is a name in `commands`, or any Guidepup `keyboardCommands` name.
-// - Writes the log to --out, or to <tmpdir>/screen-reader-skills/<reader>-<browser>-<page>-<time>.json.
-//   A run that fails after the reader starts writes the log with an `error` field.
-// - Stops the reader and closes the browser on SIGINT, SIGTERM, SIGHUP and after --timeout seconds.
-// - Returns the exit code: 0 done, 1 run error or timeout, 2 usage, 3 wrong platform or no answer from the URL,
-//   4 no focus match.
+import type { CommandOptions } from '@guidepup/guidepup';
+import type { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { chromium, firefox } from 'playwright';
-import { checkUrl, containsFocus, logName, parseRunOptions, stripPrefixes, targetExpression } from './util.mjs';
+import { type BrowserType, chromium, firefox, type Page } from 'playwright';
+import {
+  BROWSER,
+  EXIT,
+  type ExitCode,
+  formatKeyLine,
+  type ReaderEntry,
+  type ReaderLog,
+  SEEK_CAPTURE,
+  type SeekCapture,
+  SIGNAL_EXIT,
+} from './protocol.ts';
+import {
+  checkUrl,
+  containsFocus,
+  type Keys,
+  logName,
+  parseRunOptions,
+  stripPrefixes,
+  targetExpression,
+} from './util.ts';
 
-export const EXIT = { ok: 0, error: 1, usage: 2, unavailable: 3, noFocus: 4 };
+const PLATFORMS: Partial<Record<NodeJS.Platform, string>> = { darwin: 'macOS', win32: 'Windows' };
 
-const PLATFORMS = { darwin: 'macOS', win32: 'Windows' };
-const SIGNALS = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 };
-
-export const delay = (ms) =>
+export const delay = (ms: number): Promise<void> =>
   new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
 
 const t0 = Date.now();
-export const log = (text) => console.log(`${((Date.now() - t0) / 1000).toFixed(1)}s ${text}`);
+export const log = (text: string): void => console.log(`${((Date.now() - t0) / 1000).toFixed(1)}s ${text}`);
 
 /** An error that ends the run with a given exit code and no stack trace. */
 export class ExitError extends Error {
-  constructor(message, code) {
+  readonly code: ExitCode;
+
+  constructor(message: string, code: ExitCode) {
     super(message);
     this.code = code;
   }
 }
 
-/** Maps a capture mode to the Guidepup value. */
-const toCapture = (mode) => (mode === 'initial' ? 'initial' : true);
+/** The parts of a Guidepup reader, such as `voiceOver` or `nvda`, that the run loop uses. */
+export interface GuidepupReader {
+  readonly version: string;
+  readonly keyboardCommands: Record<string, unknown>;
+  stop(): Promise<void>;
+  clearSpokenPhraseLog(): Promise<void>;
+  spokenPhraseLog(): Promise<string[]>;
+  itemText(): Promise<string>;
+  press(key: string, options?: CommandOptions): Promise<void>;
+  perform(command: unknown, options?: CommandOptions): Promise<void>;
+}
+
+/** A reader command of a manual step. */
+export type ReaderCommand = (options: CommandOptions) => Promise<void>;
+
+/** Closes what `open` opened. */
+export type Close = () => Promise<void>;
+
+/** The values of a reader script for `runSteps`. */
+export interface ReaderProfile {
+  /** The Guidepup reader, such as `voiceOver` or `nvda`. */
+  reader: GuidepupReader;
+  /** The reader name, such as `VoiceOver`. Its lower case starts the log name. */
+  name: string;
+  /** The step prefix of reader commands, such as `VO`. */
+  prefix: string;
+  /** The only platform that runs the reader. */
+  platform: NodeJS.Platform;
+  /** The supported `--browser` values. The first is the default. */
+  browsers: string[];
+  /** The default capture of the Tab loop. */
+  seekCapture: SeekCapture;
+  /** The script path for the usage line. */
+  script: string;
+  /** The reader commands for the usage text. */
+  stepHelp: string;
+  /** Reader commands by step name. */
+  commands: Record<string, ReaderCommand>;
+  /** The Guidepup key codes and modifiers of the OS. */
+  keys: Keys;
+  /** Opens the page and returns the close function. */
+  open(browser: string, url: string, focusSelector?: string): Promise<Close>;
+  /** Starts the reader with full capture. */
+  start(): Promise<void>;
+  /** Brings the browser to the front. */
+  activate(browser: string): Promise<void>;
+  /** Returns the last phrase as the reader has it. */
+  rawPhrase?(): Promise<string>;
+  /** Announcements before the item that --focus must not match. */
+  focusPrefixes?: RegExp[];
+  /** The browsers whose `open` supports --focus-selector. Default: `['chrome']`. */
+  focusSelectorBrowsers?: string[];
+  /** The wait for the window announcements after the activation. Default 2000. */
+  settleMs?: number;
+}
+
+/** The process parts that a test replaces. */
+export interface HostOptions {
+  /** The arguments. Default: the arguments after the script path. */
+  argv?: string[];
+  /** Default: `process.platform`. */
+  platform?: NodeJS.Platform;
+  /** The source of SIGINT, SIGTERM and SIGHUP. Default: `process`. */
+  signals?: EventEmitter;
+  /** Ends the process after an abort. Default: `process.exit`. */
+  exit?(code: number): void;
+}
+
+const toCapture = (mode: SeekCapture): CommandOptions['capture'] => (mode === SEEK_CAPTURE.initial ? 'initial' : true);
 
 /**
  * Focuses the element of the selector, then presses Shift+Tab, so that the next Tab lands on the element.
- * @param {import('playwright').Page} page
- * @param {string} selector A CSS selector, or XPath if it starts with `/` or `(`.
- * @return {Promise<boolean>} False if the element took no focus. The page then reloads, so the Tab loop starts at
- *   the page start.
+ * @param selector A CSS selector, or XPath if it starts with `/` or `(`.
+ * @return False if the element took no focus. The page then reloads, so the Tab loop starts at the page start.
  */
-export async function focusBefore(page, selector) {
-  const target = (await page.evaluateHandle(targetExpression(selector))).asElement();
+export async function focusBefore(page: Page, selector: string): Promise<boolean> {
+  const target = (await page.evaluateHandle<Element | null>(targetExpression(selector))).asElement();
   if (!target) throw new ExitError(`No element matches ${selector}`, EXIT.noFocus);
   // The focus method of a custom element can delegate the focus to an inner element.
-  await target.evaluate((element) => element.focus());
+  await target.evaluate((element) => (element as HTMLElement).focus());
   if (await target.evaluate(containsFocus)) {
     await page.keyboard.press('Shift+Tab');
     log(`pre-focus: Shift+Tab from ${selector}`);
@@ -68,23 +136,27 @@ export async function focusBefore(page, selector) {
   return false;
 }
 
-// The installed browsers that Playwright launches. `moz-firefox` is the installed Firefox through WebDriver BiDi,
-// not the Playwright build of Firefox.
-const BROWSERS = {
-  chrome: { type: chromium, channel: 'chrome' },
-  firefox: { type: firefox, channel: 'moz-firefox' },
+// `moz-firefox` is the installed Firefox through WebDriver BiDi, not the Playwright build of Firefox.
+const BROWSERS: Record<string, { type: BrowserType; channel: string }> = {
+  [BROWSER.chrome]: { type: chromium, channel: 'chrome' },
+  [BROWSER.firefox]: { type: firefox, channel: 'moz-firefox' },
 };
 
 /**
  * Opens the page in the installed Google Chrome or Firefox through Playwright, with a new profile.
- * @param {'chrome' | 'firefox'} name
- * @param {string} url
- * @param {{ args?: string[], prefs?: Record<string, unknown>, focusSelector?: string }} [options] `prefs` are
- *   Firefox preferences. With `focusSelector`, the first Tab of the run lands on that element.
- * @return {Promise<{ title: string, close: () => Promise<void> }>}
+ * @param options `prefs` are Firefox preferences. With `focusSelector`, the first Tab of the run lands on that
+ *   element.
  */
-export async function openBrowser(name, url, { args = [], prefs, focusSelector } = {}) {
-  const { type, channel } = BROWSERS[name];
+export async function openBrowser(
+  name: string,
+  url: string,
+  {
+    args = [],
+    prefs,
+    focusSelector,
+  }: { args?: string[]; prefs?: Record<string, string | number | boolean>; focusSelector?: string | undefined } = {},
+): Promise<{ title: string; close: Close }> {
+  const { type, channel } = BROWSERS[name]!;
   const browser = await type.launch({ channel, headless: false, args, ...(prefs && { firefoxUserPrefs: prefs }) });
   try {
     const page = await browser.newPage();
@@ -100,36 +172,10 @@ export async function openBrowser(name, url, { args = [], prefs, focusSelector }
 
 /**
  * Runs the steps with one screen reader and writes the log.
- * @param {object} options
- * @param {object} options.reader The Guidepup reader, such as `voiceOver` or `nvda`.
- * @param {string} options.name The reader name, such as `VoiceOver`. Its lower case starts the log name.
- * @param {string} options.prefix The step prefix of reader commands, such as `VO`.
- * @param {NodeJS.Platform} options.platform The only platform that runs the reader.
- * @param {string[]} options.browsers The supported `--browser` values. The first is the default.
- * @param {'full' | 'initial'} options.seekCapture The default capture of the Tab loop.
- * @param {string} options.script The script path for the usage line.
- * @param {string} options.stepHelp The reader commands for the usage text.
- * @param {Record<string, (options?: object) => Promise<void>>} options.commands Reader commands by step name.
- * @param {{ codes: object, modifiers: object }} options.keys The Guidepup key codes and modifiers of the OS.
- * @param {(browser: string, url: string, focusSelector?: string) => Promise<() => Promise<void>>} options.open
- *   Opens the page and returns the close function.
- * @param {() => Promise<void>} options.start Starts the reader with full capture.
- * @param {(browser: string) => Promise<void>} options.activate Brings the browser to the front.
- * @param {() => Promise<string>} [options.rawPhrase] Returns the last phrase as the reader has it.
- * @param {RegExp[]} [options.focusPrefixes] Announcements before the item that --focus must not match.
- * @param {string[]} [options.focusSelectorBrowsers] The browsers whose `open` supports --focus-selector.
- *   Default: `['chrome']`.
- * @param {number} [options.settleMs] The wait for the window announcements after the activation. Default 2000.
- * @param {object} [hostOptions] The process parts that a test replaces.
- * @param {string[]} [hostOptions.argv] The arguments. Default: the arguments after the script path.
- * @param {NodeJS.Platform} [hostOptions.platform] Default: `process.platform`.
- * @param {import('node:events').EventEmitter} [hostOptions.signals] The source of SIGINT, SIGTERM and SIGHUP.
- *   Default: `process`.
- * @param {(code: number) => void} [hostOptions.exit] Ends the process after an abort. Default: `process.exit`.
- * @return {Promise<number>} The exit code.
+ * @return The exit code.
  */
-export async function runSteps(options, hostOptions = {}) {
-  const host = {
+export async function runSteps(options: ReaderProfile, hostOptions: HostOptions = {}): Promise<number> {
+  const host: Required<HostOptions> = {
     argv: process.argv.slice(2),
     platform: process.platform,
     signals: process,
@@ -150,7 +196,7 @@ export async function runSteps(options, hostOptions = {}) {
   try {
     parsed = parseRunOptions(host.argv, options);
   } catch (error) {
-    console.error(`${error.message}\n\n${usage}`);
+    console.error(`${(error as Error).message}\n\n${usage}`);
     return EXIT.usage;
   }
   if (parsed.help) {
@@ -172,10 +218,10 @@ export async function runSteps(options, hostOptions = {}) {
         `${logName({ reader: name, browser, url, date: new Date() })}.json`,
       ),
   );
-  const result = {
+  const result: ReaderLog = {
     reader: name,
     readerVersion: undefined,
-    guidepup: createRequire(import.meta.url)('@guidepup/guidepup/package.json').version,
+    guidepup: (createRequire(import.meta.url)('@guidepup/guidepup/package.json') as { version: string }).version,
     browser,
     url,
     ...(run.focus !== undefined && { focus: run.focus }),
@@ -187,42 +233,41 @@ export async function runSteps(options, hostOptions = {}) {
     steps: [],
   };
 
-  let exitCode = EXIT.ok;
-  let opening;
-  let starting;
+  let exitCode: number = EXIT.ok;
+  let opening: Promise<Close> | undefined;
+  let starting: Promise<void> | undefined;
   let started = false;
   let logWritten = false;
   let aborting = false;
-  let cleaning;
-  let timer;
-  let handlers = [];
+  let cleaning: Promise<void> | undefined;
+  let timer: NodeJS.Timeout | undefined;
+  let handlers: Array<[string, () => void]> = [];
 
-  /** Writes the log and returns false if it cannot. */
-  const writeLog = (extra) => {
+  const writeLog = (extra?: { error: string }) => {
     try {
       fs.mkdirSync(path.dirname(outFile), { recursive: true });
       fs.writeFileSync(outFile, `${JSON.stringify({ ...result, ...extra }, null, 2)}\n`);
       log(`wrote ${outFile}`);
       return true;
     } catch (error) {
-      console.error(`Cannot write the log ${outFile}: ${error.message}`);
+      console.error(`Cannot write the log ${outFile}: ${(error as Error).message}`);
       return false;
     }
   };
 
-  // Runs once, from the end of the run, a signal or the timeout. A signal can come while the browser opens or
-  // while the reader starts, so wait for both before the stop and the close.
+  // A signal can come while the browser opens or while the reader starts, so wait for both before the stop and the
+  // close.
   const cleanup = () => {
     cleaning ??= (async () => {
       clearTimeout(timer);
       const close = await opening?.catch(() => undefined);
       const readerStarted = await starting?.then(() => true).catch(() => false);
       if (readerStarted) {
-        await reader.stop().catch((error) => console.error('stop failed', error.message));
+        await reader.stop().catch((error: unknown) => console.error('stop failed', (error as Error).message));
         log(`${name} stopped`);
       }
       if (close) {
-        await close().catch((error) => console.error('close failed', error.message));
+        await close().catch((error: unknown) => console.error('close failed', (error as Error).message));
         log('browser closed');
       }
       for (const [signal, handler] of handlers) host.signals.off(signal, handler);
@@ -231,7 +276,7 @@ export async function runSteps(options, hostOptions = {}) {
   };
 
   // The run loop goes on until the reader stops. Its error then is a result of the abort, so it stays silent.
-  const abort = async (reason, code) => {
+  const abort = async (reason: string, code: number) => {
     if (aborting) return;
     aborting = true;
     exitCode = code;
@@ -240,7 +285,7 @@ export async function runSteps(options, hostOptions = {}) {
     await cleanup();
     host.exit(code);
   };
-  handlers = Object.entries(SIGNALS).map(([signal, code]) => {
+  handlers = Object.entries(SIGNAL_EXIT).map(([signal, code]) => {
     const handler = () => abort(signal, code);
     host.signals.on(signal, handler);
     return [signal, handler];
@@ -250,20 +295,20 @@ export async function runSteps(options, hostOptions = {}) {
   const dropReaderSignalHandlers = () => {
     for (const [signal, handler] of handlers) {
       for (const listener of host.signals.listeners(signal)) {
-        if (listener !== handler) host.signals.off(signal, listener);
+        if (listener !== handler) host.signals.off(signal, listener as () => void);
       }
     }
   };
   timer = setTimeout(() => abort(`timeout after ${timeout} seconds`, EXIT.error), timeout * 1000);
 
-  /** Runs one step and returns the phrases the reader spoke for it. */
-  const step = async (token, mode = 'full') => {
+  const step = async (token: string, mode: SeekCapture = SEEK_CAPTURE.full): Promise<ReaderEntry> => {
     await reader.clearSpokenPhraseLog();
     const commandOptions = { capture: toCapture(mode) };
     const begin = Date.now();
     if (token.startsWith(`${prefix}+`)) {
       const command = token.slice(prefix.length + 1);
-      if (commands[command]) await commands[command](commandOptions);
+      const readerCommand = commands[command];
+      if (readerCommand) await readerCommand(commandOptions);
       else await reader.perform(reader.keyboardCommands[command], commandOptions);
     } else {
       await reader.press(token, commandOptions);
@@ -272,20 +317,20 @@ export async function runSteps(options, hostOptions = {}) {
     const phrases = await reader.spokenPhraseLog();
     const itemText = await reader.itemText().catch(() => '');
     const raw = options.rawPhrase ? await options.rawPhrase() : undefined;
-    log(`${token}: ${JSON.stringify(phrases)}`);
+    log(formatKeyLine({ token, phrases }));
     return { key: token, phrases, ...(raw !== undefined && { raw }), itemText, ms };
   };
 
   // The phrase log can drop a phrase, so the item text is the fallback.
-  const isFocusTarget = ({ phrases, itemText }) =>
+  const isFocusTarget = ({ phrases, itemText }: ReaderEntry) =>
     [...phrases.map((phrase) => stripPrefixes(phrase, options.focusPrefixes ?? [])), itemText].some((text) =>
-      focus.test(text),
+      focus!.test(text),
     );
 
   const runAll = async () => {
     const served = await checkUrl(url);
     if (!served.ok) throw new ExitError(served.text, EXIT.unavailable);
-    const selectorBrowsers = options.focusSelectorBrowsers ?? ['chrome'];
+    const selectorBrowsers: string[] = options.focusSelectorBrowsers ?? [BROWSER.chrome];
     if (focusSelector && !selectorBrowsers.includes(browser)) {
       log(`--focus-selector works in ${selectorBrowsers.join(' and ')} only. ${browser} ignores it.`);
     }
@@ -311,27 +356,26 @@ export async function runSteps(options, hostOptions = {}) {
     }
 
     await options.activate(browser);
-    // Let the window announcements finish, then drop them.
     await delay(options.settleMs ?? 2000);
     log(`front: ${JSON.stringify(await reader.spokenPhraseLog())}`);
     await reader.clearSpokenPhraseLog();
 
     if (focus) {
       const seek = parsed.seekCapture;
-      let first;
+      let first: ReaderEntry | undefined;
       let tabs = 0;
       // The first Tab uses full capture. A target at the first stop then needs no second landing, because a
       // Shift+Tab from it leaves the page, for example to the Safari tab bar.
       while (tabs < maxTabs && !first) {
-        const entry = await step('Tab', tabs === 0 ? 'full' : seek);
+        const entry = await step('Tab', tabs === 0 ? SEEK_CAPTURE.full : seek);
         tabs += 1;
         if (isFocusTarget(entry)) first = entry;
         else result.setup.push(entry);
       }
       if (!first) throw new ExitError(`No phrase matched ${focus} after ${maxTabs} Tab presses`, EXIT.noFocus);
-      if (tabs > 1 && seek === 'initial') {
+      if (tabs > 1 && seek === SEEK_CAPTURE.initial) {
         // Land on the target again with full capture, so step 1 has every phrase.
-        result.setup.push(first, await step('Shift+Tab', 'initial'));
+        result.setup.push(first, await step('Shift+Tab', SEEK_CAPTURE.initial));
         first = await step('Tab');
         if (!isFocusTarget(first)) log(`warning: the second Tab did not match ${focus}`);
       }
@@ -368,7 +412,7 @@ export async function runSteps(options, hostOptions = {}) {
       if (error instanceof ExitError) console.error(error.message);
       else console.error(error);
       exitCode = error instanceof ExitError ? error.code : EXIT.error;
-      if (started) writeLog({ error: error.message });
+      if (started) writeLog({ error: (error as Error).message });
     }
   } finally {
     await cleanup();

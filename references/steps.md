@@ -90,7 +90,7 @@ The reader receives these commands.
 
 "focus the Size select" is not a step. It names the focus target. The script presses <kbd>Tab</kbd> until a phrase matches `--focus`, and that <kbd>Tab</kbd> is step 1.
 
-1. If the target is a selector, such as `#size` or `//select[@id="size"]`, run `probe.mjs --selector <selector>`.
+1. If the target is a selector, such as `#size` or `//select[@id="size"]`, run `probe.ts --selector <selector>`.
 2. Use `suggestedFocus` of the probe as `--focus`.
 3. If the name is empty, use a role word that the reader speaks, such as `combo box` or `button`.
 4. Also pass `--focus-selector <selector>`. The first <kbd>Tab</kbd> then moves the focus to the target.

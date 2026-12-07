@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
@@ -13,6 +14,7 @@ import {
   isKnownKey,
   logName,
   normalizeUrl,
+  type ParsedRun,
   parseRunOptions,
   parseSteps,
   programPaths,
@@ -22,7 +24,7 @@ import {
   targetExpression,
   validateScenario,
   VOICEOVER_PREFIXES,
-} from '../scripts/lib/util.mjs';
+} from '../src/util.ts';
 
 describe('normalizeUrl', () => {
   it('adds http to a URL without a scheme', () => {
@@ -96,7 +98,7 @@ describe('isKnownKey', () => {
 
 describe('stripPrefixes', () => {
   // Phrases from Safari runs.
-  const cases = [
+  const cases: Array<[string, string]> = [
     [
       'Leaving toolbar. Entering Side Nav web content. None selected radio button, 1 of 4 Icons radio group',
       'None selected radio button, 1 of 4 Icons radio group',
@@ -219,10 +221,10 @@ describe('checkUrl', () => {
       response.statusCode = request.url === '/dev/a.html' ? 200 : 404;
       response.end();
     });
-    await new Promise((resolve) => {
+    await new Promise<void>((resolve) => {
       server.listen(0, '127.0.0.1', resolve);
     });
-    const origin = `http://127.0.0.1:${server.address().port}`;
+    const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     try {
       assert.deepEqual(await checkUrl(`${origin}/dev/a.html`), {
         ok: true,
@@ -274,17 +276,32 @@ describe('targetExpression', () => {
   });
 });
 
+interface FakeNode {
+  parentNode?: FakeNode | null;
+  activeElement?: FakeNode | null;
+  host?: FakeNode | null;
+  shadowRoot?: FakeNode;
+  ownerDocument?: FakeDocument;
+  focus?(): void;
+}
+
+type FakeElement = FakeNode & { focus(): void };
+
+interface FakeDocument {
+  activeElement: FakeNode | null;
+  querySelector(text: string): FakeNode | null;
+}
+
 describe('focusExpression', () => {
-  /** Runs the expression on a fake document with the elements by selector. */
-  const evaluate = (selector, elements) => {
-    const document = { activeElement: null, querySelector: (text) => elements[text] ?? null };
+  const evaluate = (selector: string, elements: Record<string, FakeElement>): unknown => {
+    const document: FakeDocument = { activeElement: null, querySelector: (text) => elements[text] ?? null };
     for (const element of Object.values(elements)) element.ownerDocument = document;
     return vm.runInNewContext(focusExpression(selector), { document });
   };
-  const focusable = () => ({
+  const focusable = (): FakeElement => ({
     parentNode: null,
     focus() {
-      this.ownerDocument.activeElement = this;
+      this.ownerDocument!.activeElement = this;
     },
   });
 
@@ -293,13 +310,13 @@ describe('focusExpression', () => {
   });
 
   it('gives focused when the element delegates the focus into its shadow tree', () => {
-    const inner = { parentNode: null };
-    const shadowRoot = { activeElement: inner, host: null };
-    const host = {
+    const inner: FakeNode = { parentNode: null };
+    const shadowRoot: FakeNode = { activeElement: inner, host: null };
+    const host: FakeElement = {
       parentNode: null,
       shadowRoot,
       focus() {
-        this.ownerDocument.activeElement = this;
+        this.ownerDocument!.activeElement = this;
       },
     };
     inner.parentNode = shadowRoot;
@@ -338,11 +355,11 @@ describe('programPaths', () => {
 describe('parseRunOptions', () => {
   const profile = {
     browsers: ['safari', 'chrome'],
-    seekCapture: 'initial',
+    seekCapture: 'initial' as const,
     prefix: 'VO',
     keys: { codes: { Tab: 48, Enter: 36, Escape: 53 }, modifiers: { Shift: 'shift' } },
   };
-  const parse = (...argv) => parseRunOptions(argv, profile);
+  const parse = (...argv: string[]) => parseRunOptions(argv, profile) as ParsedRun;
 
   it('returns help', () => {
     assert.deepEqual(parse('--help'), { help: true });
@@ -353,7 +370,7 @@ describe('parseRunOptions', () => {
     assert.equal(options.run.url, 'http://localhost:8000/a.html');
     assert.equal(options.run.browser, 'safari');
     assert.deepEqual(options.run.steps, [{ key: 'Enter' }, { key: 'VO+anything' }]);
-    assert.ok(options.focus.test('size'));
+    assert.ok(options.focus!.test('size'));
     assert.deepEqual(
       { seekCapture: options.seekCapture, maxTabs: options.maxTabs, timeout: options.timeout, out: options.out },
       { seekCapture: 'initial', maxTabs: 20, timeout: 540, out: undefined },
@@ -377,7 +394,7 @@ describe('parseRunOptions', () => {
 
   it('rejects a usage error', () => {
     const url = '--url=localhost:8000/a.html';
-    const cases = [
+    const cases: Array<[string[], RegExp]> = [
       [[url, '--bogus'], /Unknown option '--bogus'/u],
       [['--steps=Enter'], /Pass --url/u],
       [[url, '--steps=Enter', '--scenario=a.json'], /Pass --steps or --scenario/u],

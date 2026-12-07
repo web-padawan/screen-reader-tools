@@ -1,5 +1,5 @@
 // Checks a page in headless Google Chrome before a screen reader run. Starts no screen reader.
-// Usage: node scripts/probe.mjs --url examples/pages/select.html [--selector "#size"] [--max-tabs 30]
+// Usage: node src/probe.ts --url examples/pages/select.html [--selector "#size"] [--max-tabs 30]
 // - Loads the page and reports the HTTP status and the title.
 // - Presses Tab from the page start and reports each Tab stop: the tag, the id, and the Chrome role and name
 //   from the accessibility tree. It goes through open shadow roots.
@@ -10,8 +10,9 @@
 //   selector.
 // Safari Tabs through its toolbar first and skips links by default, so the Tab count is for Chrome only.
 import { parseArgs } from 'node:util';
-import { chromium } from 'playwright';
-import { normalizeUrl, targetExpression } from './lib/util.mjs';
+import { chromium, type Page } from 'playwright';
+import { EXIT, type ExitCode } from './protocol.ts';
+import { normalizeUrl, targetExpression } from './util.ts';
 
 /** Returns the focused element, inside open shadow roots. Runs in the page. */
 const DEEP_ACTIVE = `(() => {
@@ -32,51 +33,85 @@ const DESCRIBE = `function () {
   return { tag: this.localName, id: this.id || undefined, seen, target, body: this === document.body };
 }`;
 
-const usage = 'Usage: node scripts/probe.mjs --url <url or file> [--selector <css or xpath>] [--max-tabs <n>]';
+/** The value of `DESCRIBE`. */
+interface Described {
+  tag: string;
+  id?: string;
+  seen: boolean;
+  target: boolean;
+  body: boolean;
+}
 
-let args;
+/** A Tab stop of the report. */
+interface Stop {
+  tab: number;
+  tag: string;
+  id?: string;
+  role: string;
+  name: string;
+  target?: true;
+}
+
+/** The JSON that the probe prints. */
+interface Report {
+  url: string;
+  selector?: string;
+  error?: string;
+  status?: number;
+  title?: string;
+  targetFound?: boolean;
+  stops?: Stop[];
+  targetTab?: number | null;
+  suggestedFocus?: string | null;
+}
+
+const usage = 'Usage: node src/probe.ts --url <url or file> [--selector <css or xpath>] [--max-tabs <n>]';
+
+let url = '';
+let selector: string | undefined;
+let maxTabs = 0;
 try {
-  ({ values: args } = parseArgs({
+  const { values } = parseArgs({
     options: {
       url: { type: 'string' },
       selector: { type: 'string' },
       'max-tabs': { type: 'string', default: '30' },
     },
-  }));
-  if (!args.url) throw new Error('Pass --url');
-  args.url = normalizeUrl(args.url);
-  if (!(Number(args['max-tabs']) > 0)) throw new Error('--max-tabs must be a positive integer');
+  });
+  if (!values.url) throw new Error('Pass --url');
+  url = normalizeUrl(values.url);
+  selector = values.selector;
+  maxTabs = Number(values['max-tabs']);
+  if (!(maxTabs > 0)) throw new Error('--max-tabs must be a positive integer');
 } catch (error) {
-  console.error(`${error.message}\n${usage}`);
-  process.exit(2);
+  console.error(`${(error as Error).message}\n${usage}`);
+  process.exit(EXIT.usage);
 }
 
-const report = { url: args.url, ...(args.selector && { selector: args.selector }) };
+const report: Report = { url, ...(selector && { selector }) };
 
-/**
- * Fills the report and returns the exit code.
- * @param {import('playwright').Page} page
- */
-async function probe(page) {
-  const response = await page.goto(args.url).catch((error) => {
-    report.error = error.message.split('\n')[0];
+/** Fills the report and returns the exit code. */
+async function probe(page: Page): Promise<ExitCode> {
+  const response = await page.goto(url).catch((error: unknown) => {
+    report.error = (error as Error).message.split('\n')[0];
   });
-  if (!response) return 3;
+  if (!response) return EXIT.unavailable;
   report.status = response.status();
   report.title = await page.title();
-  if (!response.ok()) return 3;
+  if (!response.ok()) return EXIT.unavailable;
 
-  if (args.selector) {
-    const target = (await page.evaluateHandle(targetExpression(args.selector))).asElement();
+  if (selector) {
+    const target = (await page.evaluateHandle<Element | null>(targetExpression(selector))).asElement();
     report.targetFound = Boolean(target);
-    if (!target) return 4;
+    if (!target) return EXIT.noFocus;
     await target.evaluate((element) => element.setAttribute('data-sr-probe-target', ''));
   }
 
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Accessibility.enable');
-  report.stops = [];
-  for (let tab = 1; tab <= Number(args['max-tabs']); tab++) {
+  const stops: Stop[] = [];
+  report.stops = stops;
+  for (let tab = 1; tab <= maxTabs; tab++) {
     await page.keyboard.press('Tab');
     const { result } = await cdp.send('Runtime.evaluate', { expression: DEEP_ACTIVE });
     if (!result.objectId) break;
@@ -85,24 +120,30 @@ async function probe(page) {
       functionDeclaration: DESCRIBE,
       returnByValue: true,
     });
-    const { tag, id, seen, target, body } = info.value;
+    const { tag, id, seen, target, body } = info.value as Described;
     if (seen || body) break;
     const { nodes } = await cdp.send('Accessibility.getPartialAXTree', {
       objectId: result.objectId,
       fetchRelatives: false,
     });
     const node = nodes.find((item) => !item.ignored) ?? nodes[0];
-    const stop = { tab, tag, ...(id && { id }), role: node?.role?.value ?? '', name: node?.name?.value ?? '' };
+    const stop: Stop = {
+      tab,
+      tag,
+      ...(id && { id }),
+      role: String(node?.role?.value ?? ''),
+      name: String(node?.name?.value ?? ''),
+    };
     if (target) stop.target = true;
-    report.stops.push(stop);
+    stops.push(stop);
     if (target) break;
   }
 
-  if (!args.selector) return 0;
-  const stop = report.stops.find((item) => item.target);
+  if (!selector) return EXIT.ok;
+  const stop = stops.find((item) => item.target);
   report.targetTab = stop?.tab ?? null;
   report.suggestedFocus = stop?.name ? stop.name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&') : null;
-  return stop ? 0 : 4;
+  return stop ? EXIT.ok : EXIT.noFocus;
 }
 
 const browser = await chromium.launch({ channel: 'chrome', headless: true });

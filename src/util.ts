@@ -1,9 +1,53 @@
-// Helpers of the runner and the machine check: the URL, the steps, the scenario file, the log name and the
-// program paths. They use Node built-ins only, so check.mjs runs before `npm ci`. Unit tested.
+// Uses Node built-ins only, so check.ts runs before `npm ci`.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { type ReaderScenarioStep, SEEK_CAPTURE, type SeekCapture } from './protocol.ts';
+
+/** The scenario of a `--scenario` file after the check. */
+export interface ScenarioFile {
+  url?: string;
+  browser?: string;
+  focus?: string;
+  focusSelector?: string;
+  steps: ReaderScenarioStep[];
+}
+
+/** The run of a reader script: the scenario file merged with the command line. */
+export interface ResolvedRun {
+  url: string;
+  browser: string;
+  focus: string | undefined;
+  focusSelector: string | undefined;
+  steps: ReaderScenarioStep[];
+}
+
+/** The options of the command line that a scenario file can also give. */
+export interface RunArgs {
+  url?: string | undefined;
+  browser?: string | undefined;
+  focus?: string | undefined;
+  'focus-selector'?: string | undefined;
+  steps?: string | undefined;
+}
+
+/** The Guidepup key codes and modifiers of the OS. */
+export interface Keys {
+  codes: Record<string, unknown>;
+  modifiers: Record<string, unknown>;
+}
+
+/** The parsed options of a reader script for a run. */
+export interface ParsedRun {
+  help: false;
+  run: ResolvedRun;
+  focus: RegExp | undefined;
+  seekCapture: SeekCapture;
+  maxTabs: number;
+  timeout: number;
+  out: string | undefined;
+}
 
 const SCENARIO_KEYS = ['url', 'browser', 'focus', 'focusSelector', 'steps'];
 
@@ -12,10 +56,9 @@ export const MAX_TIMEOUT = 2147483;
 
 /**
  * Returns the absolute URL. A path of a local file gets `file://`. Another URL without a scheme gets `http://`.
- * @param {string} input Such as `localhost:8000/dev/select.html` or `examples/pages/select.html`.
- * @return {string}
+ * @param input Such as `localhost:8000/dev/select.html` or `examples/pages/select.html`.
  */
-export function normalizeUrl(input) {
+export function normalizeUrl(input: string | undefined): string {
   const text = String(input ?? '').trim();
   if (!text) throw new Error('The URL is empty');
   if (/^[a-z][a-z\d+.-]*:\/\//iu.test(text)) return new URL(text).href;
@@ -25,10 +68,9 @@ export function normalizeUrl(input) {
 
 /**
  * Fetches the URL to check that the dev server serves it.
- * @param {string} url
- * @return {Promise<{ ok: boolean, answered: boolean, text: string }>} `answered` is false if no server answered.
+ * @return `answered` is false if no server answered.
  */
-export async function checkUrl(url) {
+export async function checkUrl(url: string): Promise<{ ok: boolean; answered: boolean; text: string }> {
   if (url.startsWith('file:')) {
     const found = fs.existsSync(fileURLToPath(url));
     return { ok: found, answered: found, text: found ? `${url} exists` : `No file at ${url}` };
@@ -37,7 +79,8 @@ export async function checkUrl(url) {
     const response = await fetch(url, { signal: AbortSignal.timeout(5000) });
     return { ok: response.ok, answered: true, text: `${url} answered HTTP ${response.status}` };
   } catch (error) {
-    const cause = error.cause?.code ?? error.cause?.message ?? error.message;
+    const { cause: reason, message } = error as Error & { cause?: { code?: string; message?: string } };
+    const cause = reason?.code ?? reason?.message ?? message;
     return { ok: false, answered: false, text: `No answer from ${url}: ${cause}` };
   }
 }
@@ -45,10 +88,9 @@ export async function checkUrl(url) {
 /**
  * Returns a page expression that finds the first element for the selector. A selector that starts with `/` or `(`
  * is XPath, and any other selector goes to `document.querySelector`. Neither reaches into a shadow root.
- * @param {string} selector Such as `#size` or `//select[@id="size"]`.
- * @return {string}
+ * @param selector Such as `#size` or `//select[@id="size"]`.
  */
-export function targetExpression(selector) {
+export function targetExpression(selector: string): string {
   const value = JSON.stringify(selector);
   return /^[/(]/u.test(selector)
     ? `document.evaluate(${value}, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue`
@@ -57,12 +99,11 @@ export function targetExpression(selector) {
 
 /**
  * Returns true if the focus is in the element or in its shadow tree. Runs in the page.
- * @param {Element} target
  */
-export function containsFocus(target) {
-  let node = target.ownerDocument.activeElement;
-  while (node?.shadowRoot?.activeElement) node = node.shadowRoot.activeElement;
-  for (; node; node = node.parentNode ?? node.host) {
+export function containsFocus(target: Element): boolean {
+  let node: Node | null | undefined = target.ownerDocument.activeElement;
+  while ((node as Element | null)?.shadowRoot?.activeElement) node = (node as Element).shadowRoot!.activeElement;
+  for (; node; node = node.parentNode ?? (node as ShadowRoot).host) {
     if (node === target) return true;
   }
   return false;
@@ -71,11 +112,11 @@ export function containsFocus(target) {
 /**
  * Returns a page expression that focuses the element of the selector, for the Safari `do JavaScript`.
  * The focus method of a custom element can delegate the focus to an inner element.
- * @param {string} selector A CSS selector, or XPath if it starts with `/` or `(`.
- * @return {string} An expression that gives `focused`, `unfocused` if the focus is not in the element or in its
- *   shadow tree, or `none` if no element matches.
+ * @param selector A CSS selector, or XPath if it starts with `/` or `(`.
+ * @return An expression that gives `focused`, `unfocused` if the focus is not in the element or in its shadow tree,
+ *   or `none` if no element matches.
  */
-export function focusExpression(selector) {
+export function focusExpression(selector: string): string {
   return (
     `(() => { const target = ${targetExpression(selector)}; if (!target) return 'none'; target.focus();` +
     ` return (${containsFocus})(target) ? 'focused' : 'unfocused'; })()`
@@ -84,22 +125,20 @@ export function focusExpression(selector) {
 
 /**
  * Returns the paths of a Windows program in the folders for all users, then in the folder for the current user.
- * @param {string[]} parts Such as `['Mozilla Firefox', 'firefox.exe']`.
- * @param {Record<string, string | undefined>} [env] The environment.
- * @return {string[]}
+ * @param parts Such as `['Mozilla Firefox', 'firefox.exe']`.
+ * @param env The environment.
  */
-export function programPaths(parts, env = process.env) {
+export function programPaths(parts: string[], env: Record<string, string | undefined> = process.env): string[] {
   return [env.ProgramFiles, env['ProgramFiles(x86)'], env.LOCALAPPDATA]
-    .filter(Boolean)
+    .filter((dir): dir is string => Boolean(dir))
     .map((dir) => path.win32.join(dir, ...parts));
 }
 
 /**
  * Splits a comma-separated step list into tokens.
- * @param {string | undefined} text Such as `ArrowDown,ArrowDown,Enter`.
- * @return {string[]}
+ * @param text Such as `ArrowDown,ArrowDown,Enter`.
  */
-export function parseSteps(text) {
+export function parseSteps(text: string | undefined): string[] {
   if (text === undefined || text.trim() === '') return [];
   const tokens = text.split(',').map((token) => token.trim());
   if (tokens.includes('')) throw new Error(`Empty step in "${text}"`);
@@ -109,11 +148,15 @@ export function parseSteps(text) {
 /**
  * Returns true if Guidepup can press the key. Guidepup skips an unknown name and presses nothing.
  * The check follows its `parseKey`: a digit is `Digit<n>`, and parts join with `+`.
- * @param {string} token Such as `Shift+Tab`, `ArrowDown` or `s`.
- * @param {Record<string, unknown>} keyCodes The Guidepup key codes of the OS, such as `MacOSKeyCodes`.
- * @param {Record<string, unknown>} modifiers The Guidepup modifiers of the OS, such as `MacOSModifiers`.
+ * @param token Such as `Shift+Tab`, `ArrowDown` or `s`.
+ * @param keyCodes The Guidepup key codes of the OS, such as `MacOSKeyCodes`.
+ * @param modifiers The Guidepup modifiers of the OS, such as `MacOSModifiers`.
  */
-export function isKnownKey(token, keyCodes, modifiers) {
+export function isKnownKey(
+  token: string,
+  keyCodes: Record<string, unknown>,
+  modifiers: Record<string, unknown>,
+): boolean {
   const parts = token.split('+').map((part) => (/^\d$/u.test(part) ? `Digit${part}` : part));
   const keys = parts.filter((part) => !Object.hasOwn(modifiers, part));
   return keys.length > 0 && keys.every((part) => Object.hasOwn(keyCodes, part));
@@ -121,10 +164,8 @@ export function isKnownKey(token, keyCodes, modifiers) {
 
 /**
  * Compiles the focus regex. It matches case-insensitively.
- * @param {string} source
- * @return {RegExp}
  */
-export function compileFocus(source) {
+export function compileFocus(source: string): RegExp {
   if (!source) throw new Error('The focus regex is empty');
   return new RegExp(source, 'iu');
 }
@@ -141,13 +182,11 @@ export const VOICEOVER_PREFIXES = [
 /**
  * Removes leading announcements from a phrase, such as "Entering Side Nav web content.". Each pattern removes
  * one announcement. The patterns repeat until none matches.
- * @param {string} phrase
- * @param {RegExp[]} patterns Patterns anchored at the start, such as one for `Leaving toolbar.`.
- * @return {string}
+ * @param patterns Patterns anchored at the start, such as one for `Leaving toolbar.`.
  */
-export function stripPrefixes(phrase, patterns) {
+export function stripPrefixes(phrase: string, patterns: RegExp[]): string {
   let text = phrase;
-  let previous;
+  let previous: string;
   do {
     previous = text;
     for (const pattern of patterns) text = text.replace(pattern, '');
@@ -157,22 +196,21 @@ export function stripPrefixes(phrase, patterns) {
 
 /**
  * Checks a resolved scenario object and turns each step into `{ key, say?, expect? }`.
- * @param {unknown} data The parsed JSON.
- * @return {{ url?: string, browser?: string, focus?: string, focusSelector?: string,
- *   steps: { key: string, say?: string, expect?: string }[] }}
+ * @param input The parsed JSON.
  */
-export function validateScenario(data) {
-  if (data === null || typeof data !== 'object' || Array.isArray(data)) {
+export function validateScenario(input: unknown): ScenarioFile {
+  if (input === null || typeof input !== 'object' || Array.isArray(input)) {
     throw new Error('The scenario must be a JSON object');
   }
+  const data = input as Record<string, unknown>;
   const unknown = Object.keys(data).filter((key) => !SCENARIO_KEYS.includes(key));
   if (unknown.length) throw new Error(`Unknown scenario fields: ${unknown.join(', ')}`);
   for (const key of SCENARIO_KEYS.filter((name) => name !== 'steps')) {
     if (data[key] !== undefined && typeof data[key] !== 'string') throw new Error(`"${key}" must be a string`);
   }
   if (data.steps !== undefined && !Array.isArray(data.steps)) throw new Error('"steps" must be an array');
-  const steps = (data.steps ?? []).map((step, index) => {
-    const value = typeof step === 'string' ? { key: step } : step;
+  const steps = ((data.steps ?? []) as unknown[]).map((step, index) => {
+    const value = (typeof step === 'string' ? { key: step } : step) as Record<string, unknown> | null;
     if (value === null || typeof value !== 'object' || typeof value.key !== 'string' || !value.key.trim()) {
       throw new Error(`Step ${index + 1} needs a "key" string`);
     }
@@ -183,35 +221,37 @@ export function validateScenario(data) {
     }
     return {
       key: value.key.trim(),
-      ...(value.say !== undefined && { say: value.say }),
-      ...(value.expect !== undefined && { expect: value.expect }),
+      ...(value.say !== undefined && { say: value.say as string }),
+      ...(value.expect !== undefined && { expect: value.expect as string }),
     };
   });
-  return { ...data, steps };
+  return { ...(data as Omit<ScenarioFile, 'steps'>), steps };
 }
 
 /**
  * Reads and checks a resolved scenario file.
- * @param {string} file
  */
-export function readScenario(file) {
-  let data;
+export function readScenario(file: string): ScenarioFile {
+  let data: unknown;
   try {
     data = JSON.parse(fs.readFileSync(file, 'utf8'));
   } catch (error) {
-    throw new Error(`Cannot read the scenario ${file}: ${error.message}`, { cause: error });
+    throw new Error(`Cannot read the scenario ${file}: ${(error as Error).message}`, { cause: error });
   }
   return validateScenario(data);
 }
 
 /**
  * Merges the command line options over the scenario. A command line value wins.
- * @param {Record<string, string | undefined>} args The parsed options.
- * @param {ReturnType<typeof validateScenario> | undefined} scenario
- * @param {{ browser: string }} defaults
+ * @param args The parsed options.
  */
-export function resolveRun(args, scenario, defaults) {
-  const pick = (arg, field) => args[arg] ?? scenario?.[field];
+export function resolveRun(
+  args: RunArgs,
+  scenario: ScenarioFile | undefined,
+  defaults: { browser: string },
+): ResolvedRun {
+  const pick = (arg: Exclude<keyof RunArgs, 'steps'>, field: Exclude<keyof ScenarioFile, 'steps'>) =>
+    args[arg] ?? scenario?.[field];
   const url = pick('url', 'url');
   if (!url) throw new Error('Pass --url or a scenario with "url"');
   const steps = args.steps !== undefined ? parseSteps(args.steps).map((key) => ({ key })) : (scenario?.steps ?? []);
@@ -226,12 +266,13 @@ export function resolveRun(args, scenario, defaults) {
 
 /**
  * Parses and checks the command line options of a reader script. Throws an error with the reason for a usage error.
- * @param {string[]} argv The arguments after the script path.
- * @param {{ browsers: string[], seekCapture: 'full' | 'initial', prefix: string,
- *   keys: { codes: Record<string, unknown>, modifiers: Record<string, unknown> } }} profile The reader script values.
- *   The first browser is the default.
+ * @param argv The arguments after the script path.
+ * @param profile The reader script values. The first browser is the default.
  */
-export function parseRunOptions(argv, { browsers, seekCapture, prefix, keys }) {
+export function parseRunOptions(
+  argv: string[],
+  { browsers, seekCapture, prefix, keys }: { browsers: string[]; seekCapture: SeekCapture; prefix: string; keys: Keys },
+): { help: true } | ParsedRun {
   const { values: args } = parseArgs({
     args: argv,
     options: {
@@ -251,12 +292,13 @@ export function parseRunOptions(argv, { browsers, seekCapture, prefix, keys }) {
   if (args.help) return { help: true };
   if (args.steps !== undefined && args.scenario !== undefined) throw new Error('Pass --steps or --scenario');
   const run = resolveRun(args, args.scenario === undefined ? undefined : readScenario(args.scenario), {
-    browser: browsers[0],
+    browser: browsers[0]!,
   });
   const maxTabs = Number(args['max-tabs']);
   const timeout = Number(args.timeout);
   if (!browsers.includes(run.browser)) throw new Error(`--browser must be ${browsers.join(' or ')}`);
-  if (!['full', 'initial'].includes(args['seek-capture'])) throw new Error('--seek-capture must be full or initial');
+  if (!(Object.values(SEEK_CAPTURE) as string[]).includes(args['seek-capture']))
+    throw new Error('--seek-capture must be full or initial');
   if (!(Number.isInteger(maxTabs) && maxTabs > 0)) throw new Error('--max-tabs must be a positive integer');
   if (!(timeout > 0 && timeout <= MAX_TIMEOUT)) throw new Error(`--timeout must be 1 to ${MAX_TIMEOUT} seconds`);
   const unknownKeys = run.steps
@@ -269,7 +311,7 @@ export function parseRunOptions(argv, { browsers, seekCapture, prefix, keys }) {
     help: false,
     run,
     focus: run.focus === undefined ? undefined : compileFocus(run.focus),
-    seekCapture: args['seek-capture'],
+    seekCapture: args['seek-capture'] as SeekCapture,
     maxTabs,
     timeout,
     out: args.out,
@@ -278,17 +320,25 @@ export function parseRunOptions(argv, { browsers, seekCapture, prefix, keys }) {
 
 /**
  * Returns the log file name without the extension: `<reader>-<browser>-<page stem>-<date>-<time>`.
- * @param {{ reader: string, browser: string, url: string, date: Date }} options
- * @return {string}
  */
-export function logName({ reader, browser, url, date }) {
+export function logName({
+  reader,
+  browser,
+  url,
+  date,
+}: {
+  reader: string;
+  browser: string;
+  url: string;
+  date: Date;
+}): string {
   const stem = path.posix.basename(new URL(url).pathname, path.posix.extname(new URL(url).pathname)) || 'index';
   const slug =
     stem
       .toLowerCase()
       .replace(/[^a-z\d]+/gu, '-')
       .replace(/^-|-$/gu, '') || 'page';
-  const pad = (value) => String(value).padStart(2, '0');
+  const pad = (value: number) => String(value).padStart(2, '0');
   const stamp =
     `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-` +
     `${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;

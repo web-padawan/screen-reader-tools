@@ -6,23 +6,25 @@
   "license": "UNLICENSED",
   "type": "module",
   "engines": {
-    "node": "^20.19.0 || ^22.13.0 || >=24"
+    "node": ">=22.18.0"
   },
   "scripts": {
-    "check": "node scripts/check.mjs",
-    "lint": "eslint && prettier --check .",
-    "test": "node --test \"test/**/*.test.mjs\""
+    "check": "node src/check.ts",
+    "lint": "tsc && eslint && prettier --check .",
+    "test": "node --test \"test/**/*.test.ts\""
   },
   "dependencies": {
     "@guidepup/guidepup": "0.41.0",
     "playwright": "1.65.1"
   },
   "devDependencies": {
-    "eslint": "^10.8.1",
-    "eslint-config-vaadin": "^1.0.0-beta.7",
-    "eslint-plugin-prettier": "^5.5.6",
+    "@types/node": "22.20.7",
+    "eslint": "^10.16.0",
+    "eslint-config-vaadin": "^1.0.0-beta.8",
+    "eslint-plugin-prettier": "^5.5.7",
     "eslint-plugin-simple-import-sort": "^12.1.1",
     "globals": "^16.5.0",
-    "prettier": "^3.9.4"
+    "prettier": "^3.10.2",
+    "typescript": "6.0.3"
   }
 }

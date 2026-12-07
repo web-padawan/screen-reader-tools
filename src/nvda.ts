@@ -1,12 +1,9 @@
-// Runs key steps on a page with NVDA through Guidepup and writes the spoken phrases. Windows only.
-// `node scripts/nvda.mjs --help` lists the options and the step commands. lib/runner.mjs describes the run.
-// - Chrome is the installed Google Chrome, and Firefox the installed Firefox, through Playwright with a new
-//   profile.
 // Requires the Windows setup of README.md.
 import { nvda, WindowsKeyCodes, WindowsModifiers } from '@guidepup/guidepup';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { delay, log, openBrowser, runSteps } from './lib/runner.mjs';
+import { BROWSER, SEEK_CAPTURE } from './protocol.ts';
+import { delay, log, openBrowser, runSteps } from './run-loop.ts';
 
 // Skips the Firefox first-run pages and prompts, so the page has focus. Playwright sets more of them.
 // The welcome, terms of use and upgrade dialogs follow the recommended prefs of geckodriver.
@@ -35,9 +32,7 @@ const FIREFOX_PREFS = {
 
 const MAX_ACTIVATE_ATTEMPTS = 3;
 
-// Brings the first window of the process whose title starts with the title to the front, and prints the title of
-// the window in front. Exits with 3 if no window matches. The process name is the --browser value. The process
-// name and the title come in environment variables, so the title needs no escaping.
+// The process name and the title come in environment variables, so the title needs no escaping.
 // Windows refuses SetForegroundWindow to a process that did not get the last input, for example when another
 // browser window has the foreground. A synthetic Alt press and an input attach to the thread of the window in front
 // lift that lock. The Alt press is skipped if the window is in front already, because in Firefox it shows the
@@ -78,36 +73,34 @@ $text.ToString()
 
 const run = promisify(execFile);
 
-/** Letters and digits only, in lower case, for a loose comparison of spoken text. */
-const normalize = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+const normalize = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 
 // The window title starts with the page title. bringToFront matches it.
-let title;
+let title: string;
 
 /**
  * Brings the browser window with the page title to the front.
- * @param {string} browser
- * @return {Promise<string>} The title of the window in front, or the reason of a failure.
+ * @return The title of the window in front, or the reason of a failure.
  */
-function bringToFront(browser) {
+function bringToFront(browser: string): Promise<string> {
   return run('powershell', ['-NoProfile', '-NonInteractive', '-Command', FOREGROUND_SCRIPT], {
     env: { ...process.env, SR_PROCESS: browser, SR_TITLE: title },
   }).then(
     ({ stdout }) => stdout.trim(),
-    (error) => (error.code === 3 ? `no ${browser} window "${title}"` : error.message),
+    (error: { code?: unknown; message: string }) =>
+      error.code === 3 ? `no ${browser} window "${title}"` : error.message,
   );
 }
 
 /**
  * Toggles browse and focus mode until NVDA speaks the given mode. A run can start in either mode, so a
  * single toggle can land in the wrong one. The log keeps both phrases when it toggles twice.
- * @param {'browse' | 'focus'} mode
  */
-async function switchMode(mode) {
+async function switchMode(mode: 'browse' | 'focus') {
   for (let attempt = 0; attempt < 2; attempt++) {
     await nvda.perform(nvda.keyboardCommands.toggleBetweenBrowseAndFocusMode);
     const spoken = (await nvda.spokenPhraseLog()).join(' ').match(/\b(browse|focus) mode\b/giu);
-    if (spoken?.at(-1).toLowerCase() === `${mode} mode`) return;
+    if (spoken?.at(-1)?.toLowerCase() === `${mode} mode`) return;
   }
   throw new Error(`NVDA did not switch to ${mode} mode`);
 }
@@ -117,17 +110,16 @@ process.exitCode = await runSteps({
   name: 'NVDA',
   prefix: 'NVDA',
   platform: 'win32',
-  browsers: ['chrome', 'firefox'],
+  browsers: [BROWSER.chrome, BROWSER.firefox],
   // Full capture takes about 1.4 seconds per key.
-  seekCapture: 'full',
-  script: 'scripts/nvda.mjs',
+  seekCapture: SEEK_CAPTURE.full,
+  script: 'src/nvda.ts',
   stepHelp:
     '  NVDA+browse, NVDA+focus (toggle until in that mode), NVDA+Space (toggle once),\n' +
     '  NVDA+Tab (focus report), NVDA+next, NVDA+previous, NVDA+act,\n' +
     '  NVDA+<keyboardCommands name>, such as NVDA+moveToNextHeading.',
   keys: { codes: WindowsKeyCodes, modifiers: WindowsModifiers },
-  focusSelectorBrowsers: ['chrome', 'firefox'],
-  // NVDA commands by the keys of the manual steps.
+  focusSelectorBrowsers: [BROWSER.chrome, BROWSER.firefox],
   commands: {
     Space: (options) => nvda.perform(nvda.keyboardCommands.toggleBetweenBrowseAndFocusMode, options),
     browse: () => switchMode('browse'),
@@ -139,7 +131,7 @@ process.exitCode = await runSteps({
   },
   async open(browser, url, focusSelector) {
     const page = await openBrowser(browser, url, {
-      ...(browser === 'firefox' && { prefs: FIREFOX_PREFS }),
+      ...(browser === BROWSER.firefox && { prefs: FIREFOX_PREFS }),
       focusSelector,
     });
     title = page.title;
@@ -160,7 +152,6 @@ process.exitCode = await runSteps({
   // Windows can refuse the focus change, so check the window title that NVDA reads, and retry.
   // NVDA splits the title for speech, such as "A 1" for "A1", so the check ignores spaces, case and punctuation.
   async activate(browser) {
-    // An empty title matches any window, so the check below proves nothing.
     if (!normalize(title)) log('warning: the page has no title, so no check confirms the browser window');
     for (let attempt = 0; attempt < MAX_ACTIVATE_ATTEMPTS; attempt++) {
       const front = await bringToFront(browser);

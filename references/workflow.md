@@ -12,7 +12,7 @@ Each pair skill runs this workflow for one reader and one browser. The skill giv
 
 ### 1. Check
 
-Run `node "<root>/scripts/check.mjs" <script> --url <url>`, with the sandbox rule of the skill.
+Run `node "<root>/src/check.ts" <script> --url <url>`, with the sandbox rule of the skill.
 
 If a line says `FAIL`, quote it and stop. The fix is in the plugin README. Do not install anything.
 
@@ -20,7 +20,7 @@ If a line says `FAIL`, quote it and stop. The fix is in the plugin README. Do no
 
 1. Before the first run of a session, read the reader file.
 2. Read the scenario. A file can be markdown or JSON. [scenario.md](scenario.md) gives both forms. A path that starts with `examples/` is in `<root>`.
-3. If the focus target is a selector, run `node "<root>/scripts/probe.mjs" --url <url> --selector <selector>`.
+3. If the focus target is a selector, run `node "<root>/src/probe.ts" --url <url> --selector <selector>`.
 4. Translate each step with [steps.md](steps.md).
 5. Write the JSON scenario to `<scratchpad>/sr/<name>.json`. Write a local page as an absolute path.
 6. Show the resolved steps as a table: number, scenario text, token, expectation.
@@ -34,7 +34,7 @@ Once per session, use `AskUserQuestion`: Do Not Disturb on, and the machine free
 ### 4. Run
 
 ```sh
-node "<root>/scripts/<script>.mjs" --browser <browser> --scenario <scratchpad>/sr/<name>.json --out <scratchpad>/sr/<name>-<script>-<browser>.json
+node "<root>/src/<script>.ts" --browser <browser> --scenario <scratchpad>/sr/<name>.json --out <scratchpad>/sr/<name>-<script>-<browser>.json
 ```
 
 1. Run one command per shell call, with `timeout: 600000` and the sandbox rule of the skill.
@@ -66,4 +66,4 @@ node "<root>/scripts/<script>.mjs" --browser <browser> --scenario <scratchpad>/s
 | [steps.md](steps.md) | You translate a scenario or pick a focus regex. |
 | [scenario.md](scenario.md) | You read a scenario file, write the JSON or add results. |
 | [phrase-log.md](phrase-log.md) | A log looks wrong, or you pick a seek capture. |
-| `<root>/scripts/<script>.mjs --help` | You need an option or a reader command. |
+| `<root>/src/<script>.ts --help` | You need an option or a reader command. |

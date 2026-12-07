@@ -1,5 +1,6 @@
 import javascript from 'eslint-config-vaadin/javascript';
 import prettier from 'eslint-config-vaadin/prettier';
+import typescript from 'eslint-config-vaadin/typescript';
 import simpleImportSort from 'eslint-plugin-simple-import-sort';
 import globals from 'globals';
 
@@ -8,6 +9,9 @@ export default [
     ignores: ['.omc/**', 'logs/**'],
   },
   ...javascript,
+  // The TypeScript config also holds JavaScript entries. Each entry applies to TypeScript files only, so its project
+  // service never reads a JavaScript file.
+  ...typescript.map((entry) => ({ ...entry, files: ['**/*.ts'] })),
   ...prettier,
   {
     plugins: {

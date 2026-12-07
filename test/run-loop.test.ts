@@ -1,29 +1,39 @@
+import type { CommandOptions } from '@guidepup/guidepup';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, beforeEach, describe, it, mock } from 'node:test';
-import { chromium } from 'playwright';
-import { delay, focusBefore, runSteps } from '../scripts/lib/runner.mjs';
+import { type Browser, chromium } from 'playwright';
+import type { ReaderEntry, ReaderLog } from '../src/protocol.ts';
+import { delay, focusBefore, type HostOptions, type ReaderProfile, runSteps } from '../src/run-loop.ts';
 
 const KEYS = { codes: { Tab: 1, Enter: 2, Escape: 3, ArrowDown: 4 }, modifiers: { Shift: 'shift' } };
 
 /**
  * Returns a fake Guidepup reader on a page with Tab stops. Tab and Shift+Tab move between the stops, and a Tab to a
  * stop speaks its phrase. Another key speaks `phrases[key]`. Like Guidepup, every call throws after the stop.
- * @param {object} options
- * @param {{ phrase: string, item?: string }[]} options.stops
- * @param {Record<string, string>} [options.phrases]
- * @param {(key: string) => void | Promise<void>} [options.onPress] Runs at the start of each key press.
- * @param {number} [options.pressMs] The duration of each key press.
+ * @param options.onPress Runs at the start of each key press.
+ * @param options.pressMs The duration of each key press.
  */
-function fakeReader({ stops, phrases = {}, onPress, pressMs = 0 }) {
+function fakeReader({
+  stops,
+  phrases = {},
+  onPress,
+  pressMs = 0,
+}: {
+  stops: Array<{ phrase: string; item?: string }>;
+  phrases?: Record<string, string>;
+  onPress?(key: string): void | Promise<void>;
+  pressMs?: number;
+}) {
   let index = -1;
-  let spoken = [];
+  let spoken: string[] = [];
   let running = false;
-  const calls = [];
+  const calls: string[] = [];
   const check = () => {
     if (!running) throw new Error('Fake reader not running');
   };
@@ -51,7 +61,7 @@ function fakeReader({ stops, phrases = {}, onPress, pressMs = 0 }) {
       check();
       return stops[index]?.item ?? '';
     },
-    async press(key, { capture }) {
+    async press(key: string, { capture }: CommandOptions) {
       check();
       calls.push(`${key}:${capture}`);
       await onPress?.(key);
@@ -61,18 +71,18 @@ function fakeReader({ stops, phrases = {}, onPress, pressMs = 0 }) {
       if (key === 'Shift+Tab') index -= 1;
       spoken = ['Tab', 'Shift+Tab'].includes(key) ? [stops[index]?.phrase ?? ''] : [phrases[key] ?? ''];
     },
-    async perform(command, { capture }) {
+    async perform(command: unknown, { capture }: CommandOptions) {
       check();
-      calls.push(`perform ${command}:${capture}`);
+      calls.push(`perform ${String(command)}:${capture}`);
       spoken = [`performed ${command}`];
     },
   };
 }
 
 /** Returns the reader script values for a fake reader, and the list of browser and command events. */
-function fakeProfile(reader, overrides = {}) {
-  const events = [];
-  const options = {
+function fakeProfile(reader: ReturnType<typeof fakeReader>, overrides: Partial<ReaderProfile> = {}) {
+  const events: string[] = [];
+  const options: ReaderProfile = {
     reader,
     name: 'Fake',
     prefix: 'FK',
@@ -87,7 +97,7 @@ function fakeProfile(reader, overrides = {}) {
         events.push(`custom:${capture}`);
       },
     },
-    async open(browser) {
+    async open(browser: string) {
       events.push(`open ${browser}`);
       return async () => {
         events.push('close');
@@ -111,20 +121,20 @@ const STOPS = [
   { phrase: 'After' },
 ];
 
-let server;
-let url;
-let dir;
-let errors;
+let server: http.Server;
+let url: string;
+let dir: string;
+let errors: string[];
 
 before(async () => {
   server = http.createServer((request, response) => {
     response.statusCode = request.url === '/page.html' ? 200 : 404;
     response.end();
   });
-  await new Promise((resolve) => {
+  await new Promise<void>((resolve) => {
     server.listen(0, '127.0.0.1', resolve);
   });
-  url = `http://127.0.0.1:${server.address().port}/page.html`;
+  url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/page.html`;
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sr-runner-test-'));
 });
 
@@ -138,20 +148,20 @@ beforeEach(() => {
   mock.restoreAll();
   mock.method(console, 'log', () => {});
   mock.method(console, 'table', () => {});
-  mock.method(console, 'error', (...parts) => {
+  mock.method(console, 'error', (...parts: unknown[]) => {
     errors.push(parts.join(' '));
   });
 });
 
 /**
  * Runs the steps with a fake process and returns the exit code, the exit calls, the log and the signal source.
- * @param {object} options The reader script values.
- * @param {string[]} argv The arguments without `--out`.
- * @param {object} [host] Host parts to replace.
+ * @param options The reader script values.
+ * @param argv The arguments without `--out`.
+ * @param host Host parts to replace.
  */
-async function run(options, argv, host = {}) {
+async function run(options: ReaderProfile, argv: string[], host: HostOptions = {}) {
   const out = path.join(dir, `${Math.random().toString(36).slice(2)}.json`);
-  const exits = [];
+  const exits: number[] = [];
   const signals = host.signals ?? new EventEmitter();
   const code = await runSteps(options, {
     argv: [...argv, '--out', out],
@@ -159,11 +169,12 @@ async function run(options, argv, host = {}) {
     exit: (exitCode) => exits.push(exitCode),
     ...host,
   });
-  const log = fs.existsSync(out) ? JSON.parse(fs.readFileSync(out, 'utf8')) : undefined;
+  // Each test that reads the log expects one, so the type leaves out `undefined`.
+  const log = (fs.existsSync(out) ? JSON.parse(fs.readFileSync(out, 'utf8')) : undefined) as ReaderLog;
   return { code, exits, log, signals };
 }
 
-const keysOf = (entries) => entries.map(({ key }) => key);
+const keysOf = (entries: ReaderEntry[]) => entries.map(({ key }) => key);
 
 describe('runSteps', () => {
   describe('before the reader starts', () => {
@@ -179,7 +190,7 @@ describe('runSteps', () => {
       const { options, events } = fakeProfile(reader);
       const { code } = await run(options, ['--url', url, '--steps', 'Esc']);
       assert.equal(code, 2);
-      assert.match(errors[0], /Unknown keys: Esc/u);
+      assert.match(errors[0]!, /Unknown keys: Esc/u);
       assert.deepEqual(events, []);
     });
 
@@ -188,7 +199,7 @@ describe('runSteps', () => {
       const { options, events } = fakeProfile(reader, { platform: 'darwin' });
       const { code } = await run(options, ['--url', url], { platform: 'win32' });
       assert.equal(code, 3);
-      assert.match(errors[0], /Fake runs on macOS only/u);
+      assert.match(errors[0]!, /Fake runs on macOS only/u);
       assert.deepEqual(events, []);
     });
 
@@ -197,7 +208,7 @@ describe('runSteps', () => {
       const { options, events } = fakeProfile(reader);
       const { code, log } = await run(options, ['--url', url.replace('page.html', 'missing.html')]);
       assert.equal(code, 3);
-      assert.match(errors[0], /answered HTTP 404/u);
+      assert.match(errors[0]!, /answered HTTP 404/u);
       assert.deepEqual(events, []);
       assert.equal(log, undefined);
     });
@@ -251,7 +262,7 @@ describe('runSteps', () => {
       const { options } = fakeProfile(reader);
       const { code, log } = await run(options, ['--url', url, '--focus', 'Size']);
       assert.equal(code, 0);
-      assert.equal(log.steps[0].itemText, 'Size combo box');
+      assert.equal(log.steps[0]!.itemText, 'Size combo box');
     });
 
     it('ignores the page title in an announcement before the item', async () => {
@@ -264,12 +275,12 @@ describe('runSteps', () => {
         'Size',
         '--seek-capture=full',
       ]);
-      assert.deepEqual(log.steps[0].phrases, ['Size combo box']);
+      assert.deepEqual(log.steps[0]!.phrases, ['Size combo box']);
 
       const withoutPrefixes = fakeReader({ stops });
       const profile = fakeProfile(withoutPrefixes, { focusPrefixes: [] });
       const { log: early } = await run(profile.options, ['--url', url, '--focus', 'Size']);
-      assert.deepEqual(early.steps[0].phrases, ['Entering Size Demo web content. Before button']);
+      assert.deepEqual(early.steps[0]!.phrases, ['Entering Size Demo web content. Before button']);
     });
 
     it('returns 4 when no phrase matches, and writes the log and cleans up', async () => {
@@ -277,7 +288,7 @@ describe('runSteps', () => {
       const { options, events } = fakeProfile(reader);
       const { code, log } = await run(options, ['--url', url, '--focus', 'Nothing', '--max-tabs', '2']);
       assert.equal(code, 4);
-      assert.match(log.error, /No phrase matched .*Nothing.* after 2 Tab presses/u);
+      assert.match(log.error!, /No phrase matched .*Nothing.* after 2 Tab presses/u);
       assert.equal(log.setup.length, 2);
       assert.equal(reader.calls.at(-1), 'stop');
       assert.equal(events.at(-1), 'close');
@@ -329,15 +340,15 @@ describe('runSteps', () => {
         key: 'Enter',
         phrases: ['Opened'],
         itemText: '',
-        ms: log.steps[0].ms,
+        ms: log.steps[0]!.ms,
       });
       assert.equal(log.browser, 'other');
       assert.equal(events[0], 'open other');
     });
 
     it('passes --focus-selector to open, and notes a browser that ignores it', async () => {
-      const opened = [];
-      const runWith = async (browser) => {
+      const opened: Array<[string, string | undefined]> = [];
+      const runWith = async (browser: string) => {
         const { options } = fakeProfile(fakeReader({ stops: STOPS }), {
           focusSelectorBrowsers: ['web'],
           async open(name, _url, selector) {
@@ -345,9 +356,10 @@ describe('runSteps', () => {
             return async () => {};
           },
         });
-        console.log.mock.resetCalls();
+        const consoleLog = console.log as unknown as ReturnType<typeof mock.fn<(text: string) => void>>;
+        consoleLog.mock.resetCalls();
         await run(options, ['--url', url, '--browser', browser, '--focus-selector', '#size']);
-        return console.log.mock.calls.some(({ arguments: [text] }) => /works in web only\. other ignores/u.test(text));
+        return consoleLog.mock.calls.some(({ arguments: [text] }) => /works in web only\. other ignores/u.test(text));
       };
       assert.equal(await runWith('web'), false);
       assert.equal(await runWith('other'), true);
@@ -365,7 +377,7 @@ describe('runSteps', () => {
         { reader: log.reader, readerVersion: log.readerVersion, browser: log.browser, url: log.url, focus: log.focus },
         { reader: 'Fake', readerVersion: 'fake 1', browser: 'web', url, focus: 'Size' },
       );
-      for (const field of ['guidepup', 'os', 'date']) assert.equal(typeof log[field], 'string', field);
+      for (const field of ['guidepup', 'os', 'date'] as const) assert.equal(typeof log[field], 'string', field);
     });
   });
 
@@ -434,7 +446,6 @@ describe('runSteps', () => {
 });
 
 describe('focusBefore', () => {
-  // A custom element whose focus method moves the focus to its input.
   const PAGE = `<!doctype html><title>Focus</title><button>Before</button>
 <label for="size">Size</label><select id="size"><option>S</option></select>
 <div id="plain">Plain</div><x-field><input id="inner" aria-label="Inner"></x-field>
@@ -443,7 +454,7 @@ describe('focusBefore', () => {
 });</script>`;
   const ACTIVE =
     'document.activeElement === document.body ? "body" : document.activeElement.id || document.activeElement.textContent';
-  let browser;
+  let browser: Browser;
 
   before(async () => {
     browser = await chromium.launch({ channel: 'chrome', headless: true });
