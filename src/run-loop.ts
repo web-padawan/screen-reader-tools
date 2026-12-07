@@ -92,6 +92,8 @@ export interface ReaderProfile {
   start(): Promise<void>;
   /** Brings the browser to the front. */
   activate(browser: string): Promise<void>;
+  /** Performs a keyboard command of the reader, such as a `keyboardCommands` value. Default: `reader.perform`. */
+  performKeys?(command: unknown, options: CommandOptions): Promise<void>;
   /** Returns the last phrase as the reader has it. */
   rawPhrase?(): Promise<string>;
   /** Announcements before the item that --focus must not match. */
@@ -309,6 +311,7 @@ export async function runSteps(options: ReaderProfile, hostOptions: HostOptions 
       const command = token.slice(prefix.length + 1);
       const readerCommand = commands[command];
       if (readerCommand) await readerCommand(commandOptions);
+      else if (options.performKeys) await options.performKeys(reader.keyboardCommands[command], commandOptions);
       else await reader.perform(reader.keyboardCommands[command], commandOptions);
     } else {
       await reader.press(token, commandOptions);

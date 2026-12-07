@@ -62,6 +62,36 @@ export function setPollConstants(): void {
   pollConstants.ITEM_TEXT_RETRY_COUNT = Math.max(itemTextRetries, 1);
 }
 
+const MODIFIER_NAMES: Record<string, string> = {
+  command: 'Command',
+  control: 'Control',
+  option: 'Option',
+  shift: 'Shift',
+};
+
+/** A Guidepup key code command, such as a value of `voiceOver.keyboardCommands`. */
+interface KeyCodeCommand {
+  keyCode: number | number[];
+  modifiers?: string[];
+}
+
+/**
+ * Returns the key of a key code command for `press`.
+ * @return Such as `Control+Option+F4`.
+ */
+export function keyOf({ keyCode, modifiers = [] }: KeyCodeCommand): string {
+  const codeNames = MacOSKeyCodes as unknown as Record<number, string>;
+  const codes = Array.isArray(keyCode) ? keyCode : [keyCode];
+  return [
+    ...modifiers.map((modifier) => MODIFIER_NAMES[modifier] ?? modifier),
+    ...codes.map((code) => {
+      const name = codeNames[code];
+      if (name === undefined) throw new Error(`No key name for the key code ${code}`);
+      return name;
+    }),
+  ].join('+');
+}
+
 /** Runs AppleScript. The script gets the arguments as `argv`, so they need no escapes. */
 export const appleScript = (script: string, ...args: string[]): Promise<{ stdout: string; stderr: string }> =>
   run('osascript', ['-e', script, ...args]);
@@ -92,6 +122,12 @@ export const voiceOverProfile = {
   // With 500 ms in Chrome, a late "VoiceOver Settings activity" phrase went into steps 1 to 4, and typed keys went
   // missing. SR_VO_SETTLE_MS overrides it.
   settleMs: envInteger('SR_VO_SETTLE_MS', 2000),
+  // Guidepup `perform` brings the VoiceOver app to the front, so the keys of the next steps miss the browser.
+  // VoiceOver takes its commands in any app, so press the keys of the command in the browser.
+  performKeys: (command, options) =>
+    command && typeof command === 'object' && 'keyCode' in command
+      ? voiceOver.press(keyOf(command as KeyCodeCommand), options)
+      : voiceOver.perform(command as Parameters<typeof voiceOver.perform>[0], options),
   commands: {
     ArrowRight: (options) => voiceOver.next(options),
     ArrowLeft: (options) => voiceOver.previous(options),

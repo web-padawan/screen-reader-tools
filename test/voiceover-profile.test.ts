@@ -1,9 +1,11 @@
+import { MacOSKeyCodes, MacOSModifiers } from '@guidepup/guidepup';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
 import {
   envInteger,
   itemTextRetries,
+  keyOf,
   pollConstants,
   setPollConstants,
   stablePolls,
@@ -11,6 +13,9 @@ import {
 } from '../src/voiceover-profile.ts';
 
 const require = createRequire(import.meta.url);
+const { keyCodeCommands } = require('@guidepup/guidepup/lib/macOS/VoiceOver/keyCodeCommands.js') as {
+  keyCodeCommands: Record<string, { keyCode: number | number[]; modifiers?: string[] }>;
+};
 
 test('the Guidepup phrase poll constants exist', () => {
   // A Guidepup update that renames them makes the stable-poll setting a silent no-op.
@@ -49,4 +54,18 @@ test('envInteger reads an integer of 0 or more', () => {
 
 test('the profile has a settle time', () => {
   assert.equal(typeof voiceOverProfile.settleMs, 'number');
+});
+
+test('keyOf gives a key that presses the codes and modifiers of each VoiceOver command', () => {
+  const { parseKey } = require('@guidepup/guidepup/lib/parseKey.js');
+  assert.equal(keyOf(keyCodeCommands.describeItemWithKeyboardFocus!), 'Control+Option+F4');
+  for (const [name, command] of Object.entries(keyCodeCommands)) {
+    const { keyCode, modifiers = [] } = command;
+    const parsed = parseKey(keyOf(command), MacOSModifiers, MacOSKeyCodes);
+    assert.deepEqual(parsed, { keyCode: [keyCode].flat(), modifiers }, name);
+  }
+});
+
+test('keyOf throws for a key code with no key name', () => {
+  assert.throws(() => keyOf({ keyCode: 9999, modifiers: ['control'] }), /key code 9999/u);
 });

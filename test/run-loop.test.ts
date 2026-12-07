@@ -315,6 +315,19 @@ describe('runSteps', () => {
       assert.deepEqual(keysOf(log.steps), ['FK+custom', 'FK+describeFocus']);
     });
 
+    it('performs a keyboard command through the profile if the profile has performKeys', async () => {
+      const reader = fakeReader({ stops: STOPS });
+      const { options, events } = fakeProfile(reader, {
+        async performKeys(command, { capture }) {
+          events.push(`keys ${String(command)}:${capture}`);
+        },
+      });
+      const { code } = await run(options, ['--url', url, '--steps', 'FK+describeFocus']);
+      assert.equal(code, 0);
+      assert.ok(events.includes('keys describe-focus:true'));
+      assert.ok(!reader.calls.some((call) => call.startsWith('perform')));
+    });
+
     it('returns 2 for an unknown reader command after the start, and cleans up', async () => {
       const reader = fakeReader({ stops: STOPS });
       const { options, events } = fakeProfile(reader);
