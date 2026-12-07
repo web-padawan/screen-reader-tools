@@ -8,9 +8,36 @@
   "engines": {
     "node": ">=22.18.0"
   },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./protocol": {
+      "types": "./dist/protocol.d.ts",
+      "default": "./dist/protocol.js"
+    },
+    "./run-loop": {
+      "types": "./dist/run-loop.d.ts",
+      "default": "./dist/run-loop.js"
+    },
+    "./util": {
+      "types": "./dist/util.d.ts",
+      "default": "./dist/util.js"
+    },
+    "./voiceover-profile": {
+      "types": "./dist/voiceover-profile.d.ts",
+      "default": "./dist/voiceover-profile.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
   "scripts": {
+    "build": "tsc -p tsconfig.build.json",
     "check": "node src/check.ts",
     "lint": "tsc && eslint && prettier --check .",
+    "prepare": "npm run build",
     "test": "node --test \"test/**/*.test.ts\""
   },
   "dependencies": {

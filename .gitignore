@@ -4,3 +4,4 @@ logs/
 .DS_Store
 .claude/*.local.*
 CLAUDE.local.md
+dist/

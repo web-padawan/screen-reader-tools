@@ -86,6 +86,26 @@ node src/nvda.ts --url examples/pages/select.html --focus Size --focus-selector 
 
 Run a script with `--help` for all options. Without `--out`, the script writes the log to the system temporary folder.
 
+## Package
+
+Another project can install the scripts as a package.
+
+1. Add a git dependency at a commit: `npm install github:web-padawan/screen-reader-skills#<commit>`.
+2. Do the setup of the reader in the root of that project. The `install` step reads the Guidepup version of that folder.
+3. Run a script by its path, such as `node node_modules/screen-reader-skills/dist/voiceover.js --help`.
+
+npm runs the `prepare` script of a git dependency. That script emits the JavaScript and the type declarations to `dist/`. Node does not strip types under `node_modules`, so a project runs the emitted files.
+
+| Export | Content |
+| --- | --- |
+| `screen-reader-skills` | The paths of the scripts and of the wrapper, and `quitVoiceOver` |
+| `screen-reader-skills/protocol` | The exit codes, the ids and the log types. It has no import, so a browser page can use it. |
+| `screen-reader-skills/run-loop` | `runSteps`, `openBrowser` and the types of a reader script |
+| `screen-reader-skills/util` | The helpers for the options, the scenario file and the URL |
+| `screen-reader-skills/voiceover-profile` | The VoiceOver options of `runSteps`, for a VoiceOver script of that project |
+
+A project that starts a reader script as a child process can start it with the wrapper. A `stop` line on standard input then stops the run, also on Windows.
+
 ## Troubleshooting
 
 | Problem | Fix |

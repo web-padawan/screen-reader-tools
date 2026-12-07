@@ -6,7 +6,7 @@ import globals from 'globals';
 
 export default [
   {
-    ignores: ['.omc/**', 'logs/**'],
+    ignores: ['.omc/**', 'logs/**', 'dist/**'],
   },
   ...javascript,
   // The TypeScript config also holds JavaScript entries. Each entry applies to TypeScript files only, so its project

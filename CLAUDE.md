@@ -1,6 +1,6 @@
 # screen-reader-skills
 
-This repository is a private Claude Code plugin and its single-plugin marketplace. `README.md` holds the install and the setup steps. Do not repeat them here or in a skill.
+This repository is a private Claude Code plugin, its single-plugin marketplace and an npm package of the scripts. `README.md` holds the install and the setup steps. Do not repeat them here or in a skill.
 
 ## Layout
 
@@ -10,6 +10,7 @@ This repository is a private Claude Code plugin and its single-plugin marketplac
 - `src/run-loop.ts`: the run loop that each reader script shares. `src/util.ts` holds the helpers, with Node built-ins only. `src/protocol.ts` holds the exit codes, the ids and the log types, with no import.
 - `src/voiceover.ts`, `src/nvda.ts`: the reader scripts. Run them with `--help` for the options. `src/voiceover-profile.ts` holds the VoiceOver options of the run loop.
 - `src/probe.ts`: the headless Chrome check of a page. `src/check.ts`: the machine check, with Node built-ins only.
+- `src/index.ts`: the entry of the package, with the paths of the scripts. `package.json` gives the other exports.
 - `src/wrapper.ts`: the wrapper of a reader script that runs as a child process. A `stop` line on standard input stops the run on each OS.
 - `examples/`: scenarios for the native HTML pages in `examples/pages/`, plus two for dev pages of vaadin/web-components, with the phrases of earlier runs. Run them to check a change with both readers.
 - `test/`: `node:test` tests of the helpers, and of the run loop with a fake reader, so no test starts a screen reader.
@@ -44,10 +45,11 @@ Put each fact in one file. Link to it from the other files.
 
 1. Run `npm test` and `npm run lint`. The lint script also runs the type check `tsc`.
 2. Commit the change.
-3. Run `claude plugin update screen-reader-skills@screen-reader-skills`.
-4. In a new session, run the skill once on a real page.
+3. After a change to `exports` or to the build config, install the commit in a test project with a `git+file:` URL.
+4. Run `claude plugin update screen-reader-skills@screen-reader-skills`.
+5. In a new session, run the skill once on a real page.
 
 ## Do not
 
-- Do not commit `node_modules/`, `.omc/` or `logs/`.
+- Do not commit `node_modules/`, `.omc/`, `logs/` or `dist/`. The `prepare` script emits `dist/` on each install.
 - Do not add a `version` field to `plugin.json`. Every commit is a new version.
