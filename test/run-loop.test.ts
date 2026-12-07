@@ -231,7 +231,7 @@ describe('runSteps', () => {
       ]);
       assert.deepEqual(keysOf(log.setup), ['Tab', 'Tab', 'Tab', 'Shift+Tab']);
       assert.deepEqual(
-        log.steps.map(({ key, phrases }) => [key, phrases]),
+        log.steps.map(({ key, spokenPhraseLog }) => [key, spokenPhraseLog]),
         [
           ['Tab', ['Size combo box']],
           ['Enter', ['Size expanded']],
@@ -275,12 +275,12 @@ describe('runSteps', () => {
         'Size',
         '--seek-capture=full',
       ]);
-      assert.deepEqual(log.steps[0]!.phrases, ['Size combo box']);
+      assert.deepEqual(log.steps[0]!.spokenPhraseLog, ['Size combo box']);
 
       const withoutPrefixes = fakeReader({ stops });
       const profile = fakeProfile(withoutPrefixes, { focusPrefixes: [] });
       const { log: early } = await run(profile.options, ['--url', url, '--focus', 'Size']);
-      assert.deepEqual(early.steps[0]!.phrases, ['Entering Size Demo web content. Before button']);
+      assert.deepEqual(early.steps[0]!.spokenPhraseLog, ['Entering Size Demo web content. Before button']);
     });
 
     it('returns 4 when no phrase matches, and writes the log and cleans up', async () => {
@@ -338,7 +338,7 @@ describe('runSteps', () => {
         say: 'Press Enter',
         expect: 'it opens',
         key: 'Enter',
-        phrases: ['Opened'],
+        spokenPhraseLog: ['Opened'],
         itemText: '',
         ms: log.steps[0]!.ms,
       });

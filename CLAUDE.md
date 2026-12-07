@@ -33,6 +33,7 @@ Put each fact in one file. Link to it from the other files.
 - Write every markdown file in Simplified Technical English. The global writing-style rule applies.
 - Add a lesson about one browser to its pair skill, and a lesson about all browsers of a reader to the reader file. Add the phrases of a run to the Results table of its example.
 - Pin `@guidepup/guidepup` and `playwright` to exact versions. A Guidepup update can change the phrase log.
+- Use the Guidepup names for the reader data, such as `spokenPhraseLog`, `itemText` and `keyboardCommands`.
 - Write TypeScript with erasable syntax only.
 - Use an `as const` object and a union type for a set of names. Do not use `enum`.
 - Import a relative module with its `.ts` extension.

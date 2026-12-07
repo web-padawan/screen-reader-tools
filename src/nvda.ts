@@ -140,7 +140,7 @@ process.exitCode = await runSteps({
   // Guidepup starts NVDA with its own portable config, so an installed NVDA and its settings do not apply.
   // Speech Viewer off: its window takes the focus from the browser on start.
   // Audio indication off: NVDA then speaks "focus mode" and "browse mode" instead of a beep, so the mode
-  // changes are in the phrase log.
+  // changes are in the spoken phrase log.
   start: () =>
     nvda.start({
       capture: true,
@@ -158,9 +158,9 @@ process.exitCode = await runSteps({
       await delay(1000);
       await nvda.clearSpokenPhraseLog();
       await nvda.perform(nvda.keyboardCommands.reportTitle);
-      const phrases = await nvda.spokenPhraseLog();
-      if (normalize(phrases.join(' ')).includes(normalize(title))) return;
-      log(`activate ${attempt + 1}: front ${JSON.stringify(front)}, NVDA ${JSON.stringify(phrases)}`);
+      const spokenPhraseLog = await nvda.spokenPhraseLog();
+      if (normalize(spokenPhraseLog.join(' ')).includes(normalize(title))) return;
+      log(`activate ${attempt + 1}: front ${JSON.stringify(front)}, NVDA ${JSON.stringify(spokenPhraseLog)}`);
     }
     throw new Error(`No window "${title}" in front after ${MAX_ACTIVATE_ATTEMPTS} attempts`);
   },

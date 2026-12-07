@@ -8,7 +8,7 @@ Rules that apply to both VoiceOver and NVDA with Guidepup 0.40.0. The reader fil
 - **NVDA**: the Guidepup add-on sends each speech sequence to the script. The script collects them until NVDA is silent for 1 second.
 - **Entries**: one key gives one entry. NVDA puts a period between the sequences and a comma between the fields. The VoiceOver log has no commas.
 - **Item text**: the script records the reader item text next to each entry. In NVDA, the item text is the last phrase, so it adds nothing.
-- **Raw phrase**: Guidepup folds runs of whitespace into one space. For VoiceOver, the `raw` field keeps the last phrase with its line breaks. A line break shows in the caption panel, not in the speech. So quote `phrases` for the speech.
+- **Raw phrase**: Guidepup folds runs of whitespace into one space. For VoiceOver, the `raw` field keeps the last phrase with its line breaks. A line break shows in the caption panel, not in the speech. So quote `spokenPhraseLog` for the speech.
 
 ## Gaps
 
@@ -45,4 +45,4 @@ A log has these fields:
 - `steps`: one entry per step.
 - `error`: only in a failed run.
 
-Each step has `key`, `phrases`, `itemText` and `ms`. A VoiceOver step also has `raw`. A step from a scenario file also has `say` and `expect`. The `ms` field is the time of the key press and the capture.
+Each step has `key`, `spokenPhraseLog`, `itemText` and `ms`. The names follow the Guidepup reader methods. A VoiceOver step also has `raw`. A step from a scenario file also has `say` and `expect`. The `ms` field is the time of the key press and the capture.

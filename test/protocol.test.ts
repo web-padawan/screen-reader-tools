@@ -5,14 +5,14 @@ import { formatKeyLine, type KeyLine, parseKeyLine } from '../src/protocol.ts';
 describe('formatKeyLine', () => {
   it('gives a line that parseKeyLine reads back', () => {
     const lines: KeyLine[] = [
-      { token: 'Tab', phrases: ['Size', 'list box'] },
-      { token: 'VO+describeItemWithKeyboardFocus', phrases: [] },
-      { token: 'Shift+Tab', phrases: ['a: b', '"quoted"'] },
+      { token: 'Tab', spokenPhraseLog: ['Size', 'list box'] },
+      { token: 'VO+describeItemWithKeyboardFocus', spokenPhraseLog: [] },
+      { token: 'Shift+Tab', spokenPhraseLog: ['a: b', '"quoted"'] },
     ];
     for (const line of lines) assert.deepEqual(parseKeyLine(`1.5s ${formatKeyLine(line)}`), line);
   });
 
   it('writes the token and the JSON array of the phrases', () => {
-    assert.equal(formatKeyLine({ token: 'Tab', phrases: ['Size'] }), 'Tab: ["Size"]');
+    assert.equal(formatKeyLine({ token: 'Tab', spokenPhraseLog: ['Size'] }), 'Tab: ["Size"]');
   });
 });

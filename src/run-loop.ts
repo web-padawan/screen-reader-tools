@@ -314,16 +314,16 @@ export async function runSteps(options: ReaderProfile, hostOptions: HostOptions 
       await reader.press(token, commandOptions);
     }
     const ms = Date.now() - begin;
-    const phrases = await reader.spokenPhraseLog();
+    const spokenPhraseLog = await reader.spokenPhraseLog();
     const itemText = await reader.itemText().catch(() => '');
     const raw = options.rawPhrase ? await options.rawPhrase() : undefined;
-    log(formatKeyLine({ token, phrases }));
-    return { key: token, phrases, ...(raw !== undefined && { raw }), itemText, ms };
+    log(formatKeyLine({ token, spokenPhraseLog }));
+    return { key: token, spokenPhraseLog, ...(raw !== undefined && { raw }), itemText, ms };
   };
 
-  // The phrase log can drop a phrase, so the item text is the fallback.
-  const isFocusTarget = ({ phrases, itemText }: ReaderEntry) =>
-    [...phrases.map((phrase) => stripPrefixes(phrase, options.focusPrefixes ?? [])), itemText].some((text) =>
+  // The spoken phrase log can drop a phrase, so the item text is the fallback.
+  const isFocusTarget = ({ spokenPhraseLog, itemText }: ReaderEntry) =>
+    [...spokenPhraseLog.map((phrase) => stripPrefixes(phrase, options.focusPrefixes ?? [])), itemText].some((text) =>
       focus!.test(text),
     );
 
@@ -394,9 +394,9 @@ export async function runSteps(options: ReaderProfile, hostOptions: HostOptions 
     logWritten = writeLog();
     if (!logWritten) exitCode = EXIT.error;
     console.table(
-      result.steps.map(({ key, phrases, raw, itemText, ms }) => ({
+      result.steps.map(({ key, spokenPhraseLog, raw, itemText, ms }) => ({
         key,
-        phrases: phrases.map((phrase) => JSON.stringify(phrase)).join(' | '),
+        spokenPhraseLog: spokenPhraseLog.map((phrase) => JSON.stringify(phrase)).join(' | '),
         ...(raw !== undefined && { raw: JSON.stringify(raw) }),
         itemText: JSON.stringify(itemText),
         ms,

@@ -60,7 +60,7 @@ export interface ReaderEntry {
   say?: string;
   expect?: string;
   key: string;
-  phrases: string[];
+  spokenPhraseLog: string[];
   raw?: string;
   itemText: string;
   ms: number;
@@ -86,7 +86,7 @@ export interface ReaderLog {
 /** The parts of a key line of the reader script output. */
 export interface KeyLine {
   token: string;
-  phrases: string[];
+  spokenPhraseLog: string[];
 }
 
 /** The focus states in a list. */
@@ -96,10 +96,10 @@ const KEY_LINE = /^\d+(?:\.\d+)?s (\S+): (.*)$/u;
 
 /**
  * Returns the text of a key line after its time: `<token>: <JSON array>`. The run loop adds the time.
- * @param line Such as `{ token: 'Tab', phrases: ['Size'] }`.
+ * @param line Such as `{ token: 'Tab', spokenPhraseLog: ['Size'] }`.
  */
-export function formatKeyLine({ token, phrases }: KeyLine): string {
-  return `${token}: ${JSON.stringify(phrases)}`;
+export function formatKeyLine({ token, spokenPhraseLog }: KeyLine): string {
+  return `${token}: ${JSON.stringify(spokenPhraseLog)}`;
 }
 
 /**
@@ -110,11 +110,11 @@ export function formatKeyLine({ token, phrases }: KeyLine): string {
 export function parseKeyLine(line: string): KeyLine | null {
   const match = KEY_LINE.exec(line);
   if (!match) return null;
-  let phrases: unknown;
+  let spokenPhraseLog: unknown;
   try {
-    phrases = JSON.parse(match[2]!);
+    spokenPhraseLog = JSON.parse(match[2]!);
   } catch {
     return null;
   }
-  return Array.isArray(phrases) ? { token: match[1]!, phrases: phrases.map(String) } : null;
+  return Array.isArray(spokenPhraseLog) ? { token: match[1]!, spokenPhraseLog: spokenPhraseLog.map(String) } : null;
 }
