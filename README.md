@@ -1,6 +1,6 @@
-# screen-reader-skills
+# screen-reader-tools
 
-Claude Code plugin to run a screen reader using [Guidepup](https://www.guidepup.dev/) and report announcements for a scenario.
+Scripts and a Claude Code plugin to run a screen reader using [Guidepup](https://www.guidepup.dev/) and report announcements for a scenario. Another project can install the scripts as a package. See [Package](#package).
 
 One skill runs one reader with one browser:
 
@@ -26,11 +26,11 @@ Supported scenario formats: free text, markdown file or a JSON file. See [refere
 1. Clone the repository.
 2. Run `npm ci`.
 3. Run `claude plugin marketplace add <path to the repository>`.
-4. Run `claude plugin install screen-reader-skills@screen-reader-skills`.
+4. Run `claude plugin install screen-reader-tools@screen-reader-tools`.
 
 The plugin cache copies the folder with its `node_modules`. Run `npm ci` before an install or an update. If `check.ts` reports missing modules, run the `npm ci --prefix` command that it prints.
 
-To update after a change, commit and run `claude plugin update screen-reader-skills@screen-reader-skills`. Each `@guidepup/guidepup` version pins one reader build. After a Guidepup update, run the `install` step of the OS setup again.
+To update after a change, commit and run `claude plugin update screen-reader-tools@screen-reader-tools`. Each `@guidepup/guidepup` version pins one reader build. After a Guidepup update, run the `install` step of the OS setup again.
 
 ## macOS setup
 
@@ -69,9 +69,9 @@ The first run of a new NVDA build shows a Windows Firewall prompt for "NVDA appl
 Run the skill with a page URL and a scenario:
 
 ```text
-/screen-reader-skills:voiceover-safari localhost:8000/dev/select.html focus the Size select, press Enter, select an item with arrow keys, press Esc
-/screen-reader-skills:voiceover-chrome examples/select.md
-/screen-reader-skills:nvda-firefox examples/dialog.md
+/screen-reader-tools:voiceover-safari localhost:8000/dev/select.html focus the Size select, press Enter, select an item with arrow keys, press Esc
+/screen-reader-tools:voiceover-chrome examples/select.md
+/screen-reader-tools:nvda-firefox examples/dialog.md
 ```
 
 To compare pairs, run one skill after the other. The skill shows the resolved keys before the run. It asks once per session if the machine is free. It then quotes the reader for each step and gives the path of the JSON log.
@@ -90,19 +90,19 @@ Run a script with `--help` for all options. Without `--out`, the script writes t
 
 Another project can install the scripts as a package.
 
-1. Add a git dependency at a commit: `npm install github:web-padawan/screen-reader-skills#<commit>`.
+1. Add a git dependency at a commit: `npm install github:web-padawan/screen-reader-tools#<commit>`.
 2. Do the setup of the reader in the root of that project. The `install` step reads the Guidepup version of that folder.
-3. Run a script by its path, such as `node node_modules/screen-reader-skills/dist/voiceover.js --help`.
+3. Run a script by its path, such as `node node_modules/screen-reader-tools/dist/voiceover.js --help`.
 
-npm runs the `prepare` script of a git dependency. That script emits the JavaScript and the type declarations to `dist/`. Node does not strip types under `node_modules`, so a project runs the emitted files.
+npm runs the `prepare` script of a git dependency. That script emits the JavaScript and the type declarations to `dist/`. Node does not strip types under `node_modules`, so a project runs the emitted files. npm 11 can warn that `allowScripts` does not cover this `prepare` script. The install still emits `dist/`.
 
 | Export | Content |
 | --- | --- |
-| `screen-reader-skills` | The paths of the scripts and of the wrapper, and `quitVoiceOver` |
-| `screen-reader-skills/protocol` | The exit codes, the ids and the log types. It has no import, so a browser page can use it. |
-| `screen-reader-skills/run-loop` | `runSteps`, `openBrowser` and the types of a reader script |
-| `screen-reader-skills/util` | The helpers for the options, the scenario file and the URL |
-| `screen-reader-skills/voiceover-profile` | The VoiceOver options of `runSteps`, for a VoiceOver script of that project |
+| `screen-reader-tools` | The paths of the scripts and of the wrapper, and `quitVoiceOver` |
+| `screen-reader-tools/protocol` | The exit codes, the ids and the log types. It has no import, so a browser page can use it. |
+| `screen-reader-tools/run-loop` | `runSteps`, `openBrowser` and the types of a reader script |
+| `screen-reader-tools/util` | The helpers for the options, the scenario file and the URL |
+| `screen-reader-tools/voiceover-profile` | The VoiceOver options of `runSteps`, for a VoiceOver script of that project |
 
 A project that starts a reader script as a child process can start it with the wrapper. A `stop` line on standard input then stops the run, also on Windows.
 

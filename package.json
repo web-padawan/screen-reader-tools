@@ -1,8 +1,8 @@
 {
-  "name": "screen-reader-skills",
+  "name": "screen-reader-tools",
   "version": "0.0.0",
   "private": true,
-  "description": "Claude Code skills that run VoiceOver and NVDA through Guidepup on a dev page",
+  "description": "Scripts and Claude Code skills that run VoiceOver and NVDA through Guidepup on a dev page",
   "license": "UNLICENSED",
   "type": "module",
   "engines": {

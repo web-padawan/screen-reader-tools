@@ -1,5 +1,5 @@
 {
-  "name": "screen-reader-skills",
+  "name": "screen-reader-tools",
   "description": "Run VoiceOver (macOS) or NVDA (Windows) through Guidepup on a dev page with a free text or file scenario, and report what the reader says at each step. Skills: voiceover-safari, voiceover-chrome, nvda-chrome and nvda-firefox.",
   "author": {
     "name": "Serhii Kulykov",

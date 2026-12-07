@@ -216,7 +216,7 @@ export async function runSteps(options: ReaderProfile, hostOptions: HostOptions 
     parsed.out ??
       path.join(
         os.tmpdir(),
-        'screen-reader-skills',
+        'screen-reader-tools',
         `${logName({ reader: name, browser, url, date: new Date() })}.json`,
       ),
   );

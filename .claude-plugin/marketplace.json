@@ -1,7 +1,7 @@
 {
-  "name": "screen-reader-skills",
+  "name": "screen-reader-tools",
   "metadata": {
-    "description": "Local marketplace for the screen reader skills."
+    "description": "Local marketplace for the screen reader tools."
   },
   "owner": {
     "name": "Serhii Kulykov",
@@ -9,7 +9,7 @@
   },
   "plugins": [
     {
-      "name": "screen-reader-skills",
+      "name": "screen-reader-tools",
       "source": "./",
       "description": "VoiceOver and NVDA runs through Guidepup on a dev page.",
       "category": "testing"

@@ -38,7 +38,7 @@ const MAX_ACTIVATE_ATTEMPTS = 3;
 // lift that lock. The Alt press is skipped if the window is in front already, because in Firefox it shows the
 // menu bar.
 const FOREGROUND_SCRIPT = `
-Add-Type -Name User32 -Namespace ScreenReaderSkills -MemberDefinition '
+Add-Type -Name User32 -Namespace ScreenReaderTools -MemberDefinition '
 [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
 [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hWnd);
@@ -49,7 +49,7 @@ Add-Type -Name User32 -Namespace ScreenReaderSkills -MemberDefinition '
 [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder lpString, int nMaxCount);
 '
-$user32 = [ScreenReaderSkills.User32]
+$user32 = [ScreenReaderTools.User32]
 $window = Get-Process -Name $env:SR_PROCESS -ErrorAction SilentlyContinue |
   Where-Object { $_.MainWindowTitle -and $_.MainWindowTitle.StartsWith($env:SR_TITLE) } | Select-Object -First 1
 if (-not $window) { exit 3 }

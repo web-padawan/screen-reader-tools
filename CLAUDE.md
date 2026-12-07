@@ -1,4 +1,4 @@
-# screen-reader-skills
+# screen-reader-tools
 
 This repository is a private Claude Code plugin, its single-plugin marketplace and an npm package of the scripts. `README.md` holds the install and the setup steps. Do not repeat them here or in a skill.
 
@@ -46,7 +46,7 @@ Put each fact in one file. Link to it from the other files.
 1. Run `npm test` and `npm run lint`. The lint script also runs the type check `tsc`.
 2. Commit the change.
 3. After a change to `exports` or to the build config, install the commit in a test project with a `git+file:` URL.
-4. Run `claude plugin update screen-reader-skills@screen-reader-skills`.
+4. Run `claude plugin update screen-reader-tools@screen-reader-tools`.
 5. In a new session, run the skill once on a real page.
 
 ## Do not
