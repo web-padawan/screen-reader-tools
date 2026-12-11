@@ -42,7 +42,7 @@
   },
   "dependencies": {
     "@guidepup/guidepup": "0.41.0",
-    "playwright": "1.65.1"
+    "playwright": "1.66.0"
   },
   "devDependencies": {
     "@types/node": "22.20.7",
