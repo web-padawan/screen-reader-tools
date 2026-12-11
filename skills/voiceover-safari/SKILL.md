@@ -21,6 +21,7 @@ This skill runs one reader with one browser. Follow [workflow.md](../../referenc
 ## Safari gotchas
 
 - **Safari window**: the script opens the page in a new window of the real Safari and closes that window after the run. It quits a Safari that it started. The run then starts with one tab, so the tab bar adds no Tab stops.
+- **Page load**: the script reads `document.readyState` through `do JavaScript` until the page is loaded. Without macOS setup step 7, it waits 3 seconds. The output gives the wait in a `page load` line.
 - **Safari history**: the real Safari keeps its history. A link that an earlier run opened reads "visited".
 - **Safari toolbar**: the first Tabs in Safari can reach the toolbar, such as "Share button". The Tab loop does not stop on them. The probe Tab count holds for Chrome only.
 - **Entry prefix**: the first Tab into the page can start with "VoiceOver Settings activity." or "Leaving toolbar. Entering ... web content.". It depends on the Safari focus at the start. The script ignores these announcements when it matches `focus`, so the page title in them cannot match. Ignore them when you compare two runs.

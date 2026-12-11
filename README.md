@@ -49,7 +49,7 @@ Step 4 enables the AppleScript control that Guidepup reads. The tick of step 2 a
 
 Step 5 downloads the Guidepup VoiceOver profile to `~/Library/Caches/guidepup/`. Guidepup links that profile into `~/Library/Group Containers/group.com.apple.VoiceOver/`. That link needs the Full Disk Access of step 3.
 
-Step 7 lets `--focus-selector` focus the target in Safari through `do JavaScript`. Without it, a Safari run with `--focus-selector` fails. The setting lets each app with the Automation permission for Safari run JavaScript in all Safari tabs.
+Step 7 lets `--focus-selector` focus the target in Safari through `do JavaScript`. Without it, a Safari run with `--focus-selector` fails. Step 7 also lets the script wait for the page load. Without it, the script waits 3 seconds. The setting lets each app with the Automation permission for Safari run JavaScript in all Safari tabs.
 
 In Claude Code, a VoiceOver run needs the Bash sandbox off. The skill asks for it.
 

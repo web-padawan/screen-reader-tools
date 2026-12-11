@@ -9,7 +9,26 @@ import { appleScript } from './voiceover-profile.ts';
 
 const run = promisify(execFile);
 
+// The wait for the page load when Safari blocks JavaScript from Apple Events.
 const LOAD_MS = 3000;
+const LOAD_TIMEOUT_MS = 15_000;
+const LOAD_POLL_MS = 100;
+
+const PAGE_STATE_EXPRESSION = 'JSON.stringify([document.readyState, location.href, performance.timeOrigin])';
+
+/** The state of the document in a tab. `origin` is the `performance.timeOrigin` of the document. */
+export interface PageState {
+  readyState: string;
+  href: string;
+  origin: number;
+}
+
+/**
+ * Returns true if the document is loaded and is not the document before a navigation.
+ * @param staleOrigin The `performance.timeOrigin` of the document before a reload.
+ */
+export const isLoaded = ({ readyState, href, origin }: PageState, staleOrigin?: number): boolean =>
+  readyState === 'complete' && href !== 'about:blank' && origin !== staleOrigin;
 
 const isBlocked = (error: unknown) =>
   /JavaScript from Apple Events/iu.test((error as { stderr?: string }).stderr ?? '');
@@ -25,6 +44,42 @@ const doJavaScript = async (tab: string, expression: string) => {
   const { stdout } = await appleScript(script, expression);
   return stdout.trim();
 };
+
+const pageState = async (tab: string): Promise<PageState> => {
+  const [readyState, href, origin] = JSON.parse(await doJavaScript(tab, PAGE_STATE_EXPRESSION)) as [
+    string,
+    string,
+    number,
+  ];
+  return { readyState, href, origin };
+};
+
+/**
+ * Waits until the document of the tab is loaded. If Safari blocks JavaScript from Apple Events, waits `LOAD_MS`.
+ * @param staleOrigin The `performance.timeOrigin` of the document before a reload.
+ */
+async function waitForLoad(tab: string, staleOrigin?: number) {
+  const start = Date.now();
+  while (Date.now() - start < LOAD_TIMEOUT_MS) {
+    let state: PageState | undefined;
+    try {
+      state = await pageState(tab);
+    } catch (error) {
+      if (isBlocked(error)) {
+        log(`page load: Safari blocks JavaScript from Apple Events, so the script waits ${LOAD_MS} ms`);
+        await delay(LOAD_MS);
+        return;
+      }
+      // The tab has no document yet.
+    }
+    if (state && isLoaded(state, staleOrigin)) {
+      log(`page load: complete after ${Date.now() - start} ms`);
+      return;
+    }
+    await delay(LOAD_POLL_MS);
+  }
+  log(`page load: not complete after ${LOAD_TIMEOUT_MS} ms, the run goes on`);
+}
 
 /**
  * Focuses the element of the selector, then presses Shift+Tab, so that the next Tab lands on the element. If the
@@ -53,13 +108,14 @@ async function focusBefore(tab: string, selector: string) {
     log(`pre-focus: Shift+Tab from ${selector}`);
     return;
   }
+  const { origin } = await pageState(tab);
   await doJavaScript(tab, 'location.reload()');
-  await delay(LOAD_MS);
+  await waitForLoad(tab, origin);
   log(`pre-focus: ${selector} took no focus, the Tab loop starts at the page start`);
 }
 
 /**
- * Opens the page in a new window of the real Safari.
+ * Opens the page in a new window of the real Safari and waits for the page load.
  * @param focusSelector With it, the first Tab of the run lands on that element.
  * @return A function that closes the window, or quits Safari if Safari was not running.
  */
@@ -77,10 +133,9 @@ export async function openSafari(url: string, focusSelector?: string): Promise<C
       }
     : () => macOSQuit(MacOSApplications.Safari);
   const tab = `current tab of window id ${windowId}`;
-  await delay(LOAD_MS);
-  if (!focusSelector) return close;
   try {
-    await focusBefore(tab, focusSelector);
+    await waitForLoad(tab);
+    if (focusSelector) await focusBefore(tab, focusSelector);
   } catch (error) {
     await close().catch(() => undefined);
     throw error;
