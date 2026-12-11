@@ -15,7 +15,7 @@ Supported scenario formats: free text, markdown file or a JSON file. See [refere
 
 ## Requirements
 
-- Node 22.18 or later. Node runs the TypeScript scripts with no build.
+- Node 24 or later. Node runs the TypeScript scripts with no build.
 - Google Chrome.
 - macOS for VoiceOver, with Safari.
 - Windows for NVDA. Firefox is optional.
@@ -111,7 +111,7 @@ A project that starts a reader script as a child process can start it with the w
 | Problem | Fix |
 | --- | --- |
 | `VoiceOver cannot be started`, with `Failed to mount Guidepup preferences` and `EPERM` on a `symlink` | Give the terminal app Full Disk Access, macOS step 3. In Claude Code, run with the sandbox off. |
-| `ERR_UNKNOWN_FILE_EXTENSION` for `.ts` | Install Node 22.18 or later. |
+| `ERR_UNKNOWN_FILE_EXTENSION` for `.ts` | Install Node 24 or later. |
 | `ERR_MODULE_NOT_FOUND` for `@guidepup/guidepup` | Run `npm ci` in the plugin root. The scripts import from their own `node_modules`. |
 | `NVDA is not installed` | Do Windows setup step 1 again. A Guidepup update can pin a new NVDA build. |
 | `Safari blocks JavaScript from Apple Events` | Do macOS setup step 7, or run without `--focus-selector`. |
