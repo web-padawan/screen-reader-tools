@@ -9,6 +9,7 @@ This repository is a private Claude Code plugin, its single-plugin marketplace a
 - `src/`: the scripts, in TypeScript. Node strips the types and runs the source as is.
 - `src/run-loop.ts`: the run loop that each reader script shares. `src/util.ts` holds the helpers, with Node built-ins only. `src/protocol.ts` holds the exit codes, the ids and the log types, with no import.
 - `src/voiceover.ts`, `src/nvda.ts`: the reader scripts. Run them with `--help` for the options. `src/voiceover-profile.ts` holds the VoiceOver options of the run loop.
+- `src/safari.ts`: opens the page in the real Safari through AppleScript, for the VoiceOver script.
 - `src/probe.ts`: the headless Chrome check of a page. `src/check.ts`: the machine check, with Node built-ins only.
 - `src/index.ts`: the entry of the package, with the paths of the scripts. `package.json` gives the other exports.
 - `src/wrapper.ts`: the wrapper of a reader script that runs as a child process. A `stop` line on standard input stops the run on each OS.
